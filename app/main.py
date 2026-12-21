@@ -2,17 +2,33 @@
 
 from __future__ import annotations
 
+import hmac
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.config import PRESET_LOCATIONS, PROTOTYPE_THRESHOLDS_NOTICE
-from app.db import init_db, list_coordinator_reviews, record_coordinator_review
+from app.agent import _cap_sms, run_agentic_plan
+from app.config import (
+    COORDINATOR_PIN,
+    PRESET_LOCATIONS,
+    PROTOTYPE_THRESHOLDS_NOTICE,
+)
+from app.db import (
+    add_community_report,
+    apply_coordinator_plan_decision,
+    get_action_plan,
+    init_db,
+    list_action_plans,
+    list_community_reports,
+    list_coordinator_reviews,
+    list_plan_audit_log,
+    record_coordinator_review,
+)
 from app.open_meteo import fetch_all_sources, make_cache_key
 from app.risk_engine import evaluate_all_risks
 
@@ -27,8 +43,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="SurakshaSetu",
-    description="Hyperlocal community safety & human-in-the-loop hazard readiness API",
-    version="0.1.0",
+    description="Hyperlocal community safety & agentic human-in-the-loop readiness API",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -47,11 +63,47 @@ class CoordinatorReviewIn(BaseModel):
     coordinator_note: str = Field(default="", max_length=500)
 
 
+class CommunityReportIn(BaseModel):
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    location_name: str = Field(..., min_length=1, max_length=120)
+    reporter_name: str = Field(..., min_length=1, max_length=80)
+    reporter_role: Literal["resident", "commuter", "volunteer", "coordinator"] = "resident"
+    hazard: Literal["heat", "flood", "air_quality", "drought", "general"]
+    observation: str = Field(..., min_length=3, max_length=400)
+    severity_hint: Literal["low", "moderate", "urgent"] = "moderate"
+
+
+class AgentPlanRequest(BaseModel):
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    name: str | None = Field(default=None, max_length=120)
+
+
+class PlanDecisionIn(BaseModel):
+    pin: str = Field(..., min_length=1, max_length=64)
+    coordinator_name: str = Field(..., min_length=1, max_length=80)
+    reason: str = Field(..., min_length=2, max_length=400)
+    decision: Literal["approve", "edit", "reject"]
+    edited_summary: str | None = Field(default=None, max_length=600)
+    edited_sms: str | None = Field(default=None, max_length=200)
+
+
 def _match_preset_name(lat: float, lon: float) -> str | None:
     for loc in PRESET_LOCATIONS:
         if abs(loc.lat - lat) < 0.01 and abs(loc.lon - lon) < 0.01:
             return f"{loc.name} ({loc.region})"
     return None
+
+
+def _verify_coordinator_pin(submitted_pin: str) -> None:
+    if not COORDINATOR_PIN:
+        raise HTTPException(
+            status_code=503,
+            detail="COORDINATOR_PIN is not configured on the server (.env).",
+        )
+    if not hmac.compare_digest(submitted_pin.strip(), COORDINATOR_PIN):
+        raise HTTPException(status_code=403, detail="Invalid coordinator PIN.")
 
 
 @app.get("/")
@@ -103,7 +155,114 @@ async def get_risk(
     result["recent_coordinator_reviews"] = list_coordinator_reviews(
         location_key=location_key, limit=10
     )
+    result["recent_plans"] = list_action_plans(location_key=location_key, limit=5)
+    result["community_reports"] = list_community_reports(location_key=location_key, limit=10)
+    result["audit_log"] = list_plan_audit_log(location_key=location_key, limit=15)
     return result
+
+
+@app.post("/api/agent/plan")
+async def generate_agent_plan(body: AgentPlanRequest) -> dict[str, Any]:
+    resolved_name = (
+        body.name
+        or _match_preset_name(body.lat, body.lon)
+        or f"Custom ({body.lat:.4f}, {body.lon:.4f})"
+    )
+    outcome = await run_agentic_plan(
+        lat=body.lat,
+        lon=body.lon,
+        location_name=resolved_name,
+    )
+    return outcome
+
+
+@app.get("/api/plans")
+async def get_plans(
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    location_key = make_cache_key(lat, lon) if lat is not None and lon is not None else None
+    return {"plans": list_action_plans(location_key=location_key, limit=limit)}
+
+
+@app.get("/api/plans/{plan_id}")
+async def get_single_plan(plan_id: str) -> dict[str, Any]:
+    plan = get_action_plan(plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Action plan not found")
+    return {"plan_record": plan}
+
+
+@app.post("/api/plans/{plan_id}/decision")
+async def decide_on_plan(plan_id: str, body: PlanDecisionIn) -> dict[str, Any]:
+    _verify_coordinator_pin(body.pin)
+    existing = get_action_plan(plan_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Action plan not found")
+
+    edited_fields: dict[str, Any] | None = None
+    if body.decision == "edit":
+        edited_fields = {}
+        current_plan = existing["plan"]
+        if body.edited_summary and body.edited_summary.strip():
+            edited_fields["summary"] = body.edited_summary.strip()
+        if body.edited_sms and body.edited_sms.strip():
+            edited_fields["sms"] = _cap_sms(body.edited_sms.strip())
+        # Keep English language block aligned with coordinator edits
+        langs = dict(current_plan.get("languages") or {})
+        if "en" in langs:
+            en_block = dict(langs["en"])
+            if "summary" in edited_fields:
+                en_block["summary"] = edited_fields["summary"]
+            if "sms" in edited_fields:
+                en_block["sms"] = edited_fields["sms"]
+            langs["en"] = en_block
+            edited_fields["languages"] = langs
+
+    updated = apply_coordinator_plan_decision(
+        plan_id=plan_id,
+        decision=body.decision,
+        coordinator_name=body.coordinator_name,
+        reason=body.reason,
+        edited_plan=edited_fields,
+    )
+    return {"status": "updated", "plan_record": updated}
+
+
+@app.get("/api/audit-log")
+async def get_audit_log(
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0),
+    limit: int = Query(default=25, ge=1, le=100),
+) -> dict[str, Any]:
+    location_key = make_cache_key(lat, lon) if lat is not None and lon is not None else None
+    return {"audit_log": list_plan_audit_log(location_key=location_key, limit=limit)}
+
+
+@app.post("/api/reports")
+async def create_report(body: CommunityReportIn) -> dict[str, Any]:
+    location_key = make_cache_key(body.lat, body.lon)
+    saved = add_community_report(
+        location_key=location_key,
+        location_name=body.location_name,
+        reporter_name=body.reporter_name,
+        reporter_role=body.reporter_role,
+        hazard=body.hazard,
+        observation=body.observation,
+        severity_hint=body.severity_hint,
+    )
+    return {"status": "recorded", "report": saved}
+
+
+@app.get("/api/reports")
+async def get_reports(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+    limit: int = Query(default=15, ge=1, le=50),
+) -> dict[str, Any]:
+    location_key = make_cache_key(lat, lon)
+    return {"reports": list_community_reports(location_key=location_key, limit=limit)}
 
 
 @app.post("/api/reviews")

@@ -24,6 +24,14 @@ PROTOTYPE_THRESHOLDS_NOTICE = (
 DB_PATH = os.getenv("SURAKSHASETU_DB_PATH", "surakshasetu.db")
 HTTP_TIMEOUT_SECONDS = float(os.getenv("OPEN_METEO_TIMEOUT_SECONDS", "10.0"))
 
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+GEMINI_FALLBACK_MODEL = (
+    os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
+    or "gemini-3.5-flash-lite"
+)
+COORDINATOR_PIN = os.getenv("COORDINATOR_PIN", "").strip()
+
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 OPEN_METEO_AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 OPEN_METEO_FLOOD_URL = "https://flood-api.open-meteo.com/v1/flood"

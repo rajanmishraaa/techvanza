@@ -1,8 +1,10 @@
 const state = {
   locations: [],
-  activeLocation: null, // { name, lat, lon, id? }
+  activeLocation: null,
   role: "resident",
+  lang: "en",
   riskPayload: null,
+  activePlanRecord: null,
 };
 
 const els = {
@@ -10,6 +12,7 @@ const els = {
   locationPills: document.getElementById("locationPills"),
   useMyLocationBtn: document.getElementById("useMyLocationBtn"),
   refreshBtn: document.getElementById("refreshBtn"),
+  generatePlanBtn: document.getElementById("generatePlanBtn"),
   statusStrip: document.getElementById("statusStrip"),
   activeLocationName: document.getElementById("activeLocationName"),
   activeCoords: document.getElementById("activeCoords"),
@@ -20,12 +23,40 @@ const els = {
   loadingBanner: document.getElementById("loadingBanner"),
   errorBanner: document.getElementById("errorBanner"),
   hazardsGrid: document.getElementById("hazardsGrid"),
-  reviewForm: document.getElementById("reviewForm"),
-  reviewHazard: document.getElementById("reviewHazard"),
-  reviewDecision: document.getElementById("reviewDecision"),
-  reviewActionText: document.getElementById("reviewActionText"),
-  reviewNote: document.getElementById("reviewNote"),
-  reviewsList: document.getElementById("reviewsList"),
+
+  agentLoading: document.getElementById("agentLoading"),
+  planEmptyState: document.getElementById("planEmptyState"),
+  planContent: document.getElementById("planContent"),
+  planStatusBadge: document.getElementById("planStatusBadge"),
+  planSourceBadge: document.getElementById("planSourceBadge"),
+  planConfidenceBadge: document.getElementById("planConfidenceBadge"),
+  planIdTag: document.getElementById("planIdTag"),
+  pendingBanner: document.getElementById("pendingBanner"),
+  planSummaryText: document.getElementById("planSummaryText"),
+  planWhyText: document.getElementById("planWhyText"),
+  planSmsCount: document.getElementById("planSmsCount"),
+  planSmsText: document.getElementById("planSmsText"),
+  planResidentsList: document.getElementById("planResidentsList"),
+  planCommutersList: document.getElementById("planCommutersList"),
+  planCoordinatorsList: document.getElementById("planCoordinatorsList"),
+  agentTraceList: document.getElementById("agentTraceList"),
+
+  planDecisionForm: document.getElementById("planDecisionForm"),
+  coordName: document.getElementById("coordName"),
+  coordPin: document.getElementById("coordPin"),
+  coordDecision: document.getElementById("coordDecision"),
+  coordReason: document.getElementById("coordReason"),
+  editFieldsBox: document.getElementById("editFieldsBox"),
+  coordEditSummary: document.getElementById("coordEditSummary"),
+  coordEditSms: document.getElementById("coordEditSms"),
+  decisionFeedback: document.getElementById("decisionFeedback"),
+
+  reportForm: document.getElementById("reportForm"),
+  repName: document.getElementById("repName"),
+  repHazard: document.getElementById("repHazard"),
+  repObservation: document.getElementById("repObservation"),
+  reportsList: document.getElementById("reportsList"),
+  auditLogList: document.getElementById("auditLogList"),
 };
 
 function fmtVal(val, unit = "") {
@@ -136,7 +167,6 @@ function renderRiskPayload(data) {
     els.currentConditions.innerHTML = `<span>Current surface conditions unavailable (no cached snapshot).</span>`;
   }
 
-  // Sources freshness strip
   els.sourcesStatus.innerHTML = "";
   for (const src of Object.values(data.sources || {})) {
     const chip = document.createElement("div");
@@ -157,7 +187,6 @@ function renderRiskPayload(data) {
     els.sourcesStatus.appendChild(chip);
   }
 
-  // Render 4 hazard cards
   els.hazardsGrid.innerHTML = "";
   const order = ["heat", "flood", "air_quality", "drought"];
   for (const key of order) {
@@ -181,7 +210,6 @@ function renderRiskPayload(data) {
       h.guidance && h.guidance.human_signoff_required
         ? `<div class="signoff-note">Human coordinator verification required before community broadcast.</div>`
         : "";
-
     const staleInline = h.stale ? `<span class="stale-badge">STALE</span>` : "";
 
     card.innerHTML = `
@@ -207,29 +235,125 @@ function renderRiskPayload(data) {
     els.hazardsGrid.appendChild(card);
   }
 
-  renderReviews(data.recent_coordinator_reviews || []);
+  renderReports(data.community_reports || []);
+  renderAuditLog(data.audit_log || []);
+  const recentPlans = data.recent_plans || [];
+  if (recentPlans.length > 0) {
+    renderPlanRecord(recentPlans[0]);
+  } else {
+    state.activePlanRecord = null;
+    els.planEmptyState.classList.remove("hidden");
+    els.planContent.classList.add("hidden");
+  }
 }
 
-function renderReviews(reviews) {
-  if (!reviews.length) {
-    els.reviewsList.innerHTML =
-      '<p class="muted">No coordinator decisions recorded for this location yet.</p>';
+function renderPlanRecord(record) {
+  state.activePlanRecord = record;
+  els.planEmptyState.classList.add("hidden");
+  els.planContent.classList.remove("hidden");
+
+  els.planStatusBadge.textContent = `${record.status} (${record.published ? "Published" : "Not Published"})`;
+  els.planStatusBadge.className = `status-pill status-${record.status}`;
+
+  els.planSourceBadge.textContent =
+    record.source_mode === "template" ? "template" : `AI: ${record.model_used}`;
+  els.planSourceBadge.className = `source-pill source-${record.source_mode}`;
+
+  const plan = record.plan || {};
+  els.planConfidenceBadge.textContent = `Confidence: ${plan.confidence || "medium"}`;
+  els.planIdTag.textContent = `${record.plan_id} • Rule Level: ${record.overall_level}`;
+
+  if (record.status === "PENDING") {
+    els.pendingBanner.classList.remove("hidden");
+  } else {
+    els.pendingBanner.classList.add("hidden");
+  }
+
+  const langBlock = (plan.languages && plan.languages[state.lang]) || {
+    summary: plan.summary,
+    why: plan.why,
+    residents: plan.actions?.residents || [],
+    commuters: plan.actions?.commuters || [],
+    coordinators: plan.actions?.coordinators || [],
+    sms: plan.sms,
+  };
+
+  els.planSummaryText.textContent = langBlock.summary || plan.summary || "";
+  els.planWhyText.textContent = langBlock.why || plan.why || "";
+  const smsStr = langBlock.sms || plan.sms || "";
+  els.planSmsText.textContent = smsStr;
+  els.planSmsCount.textContent = String(smsStr.length);
+
+  const fillList = (ul, items) => {
+    ul.innerHTML = (items || []).map((i) => `<li>${escapeHtml(i)}</li>`).join("");
+  };
+  fillList(els.planResidentsList, langBlock.residents);
+  fillList(els.planCommutersList, langBlock.commuters);
+  fillList(els.planCoordinatorsList, langBlock.coordinators);
+
+  // Render SQLite agent trace
+  const trace = record.trace || [];
+  els.agentTraceList.innerHTML = trace
+    .map((s) => {
+      const payload =
+        s.step_type === "tool_call"
+          ? s.input
+          : s.step_type === "tool_result" || s.step_type === "error" || s.step_type === "final_plan"
+            ? s.output
+            : null;
+      const snippet = payload && Object.keys(payload).length
+        ? JSON.stringify(payload).slice(0, 320) + (JSON.stringify(payload).length > 320 ? "..." : "")
+        : "";
+      return `
+        <div class="trace-item trace-${escapeHtml(s.step_type)}">
+          <div class="trace-top">
+            <span>#${s.step_index} [${escapeHtml(s.step_type)}] ${escapeHtml(s.tool_name || "")}</span>
+            <span class="muted">${escapeHtml(fmtTimestamp(s.created_at))}</span>
+          </div>
+          <div>${escapeHtml(s.note || "")}</div>
+          ${snippet ? `<pre class="trace-payload">${escapeHtml(snippet)}</pre>` : ""}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderReports(reports) {
+  if (!reports.length) {
+    els.reportsList.innerHTML = '<p class="muted">No community ground reports for this location yet.</p>';
     return;
   }
-  els.reviewsList.innerHTML = reviews
+  els.reportsList.innerHTML = reports
     .map(
       (r) => `
       <div class="review-item">
         <div class="review-item-top">
-          <span>
-            <strong>${escapeHtml(r.hazard.toUpperCase())}</strong> (${escapeHtml(r.risk_level)}) —
-            ${escapeHtml(r.location_name)}
-          </span>
-          <span class="decision-pill decision-${escapeHtml(r.decision)}">${escapeHtml(r.decision)}</span>
+          <span><strong>${escapeHtml(r.reporter_name)}</strong> (${escapeHtml(r.reporter_role)})</span>
+          <span class="decision-pill">${escapeHtml(r.hazard)}</span>
         </div>
-        <div>${escapeHtml(r.action_text)}</div>
-        ${r.coordinator_note ? `<div class="muted">Note: ${escapeHtml(r.coordinator_note)}</div>` : ""}
+        <div>${escapeHtml(r.observation)}</div>
         <div class="muted">${escapeHtml(fmtTimestamp(r.created_at))}</div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function renderAuditLog(entries) {
+  if (!entries.length) {
+    els.auditLogList.innerHTML = '<p class="muted">No plan audit events recorded yet.</p>';
+    return;
+  }
+  els.auditLogList.innerHTML = entries
+    .map(
+      (e) => `
+      <div class="review-item">
+        <div class="review-item-top">
+          <span><strong>${escapeHtml(e.action)}</strong> by ${escapeHtml(e.coordinator_name)}</span>
+          <span class="coords-tag">${escapeHtml(e.previous_status)} → ${escapeHtml(e.new_status)}</span>
+        </div>
+        <div>${escapeHtml(e.reason)}</div>
+        <div class="muted">${escapeHtml(e.plan_id)} • ${escapeHtml(fmtTimestamp(e.created_at))}</div>
       </div>
     `
     )
@@ -249,9 +373,7 @@ async function loadRisk(loc) {
     });
     if (loc.name) params.set("name", loc.name);
     const res = await fetch(`/api/risk?${params.toString()}`);
-    if (!res.ok) {
-      throw new Error(`API error (${res.status})`);
-    }
+    if (!res.ok) throw new Error(`API error (${res.status})`);
     const data = await res.json();
     renderRiskPayload(data);
   } catch (err) {
@@ -262,22 +384,82 @@ async function loadRisk(loc) {
   }
 }
 
+async function generateAgentPlan() {
+  if (!state.activeLocation) return;
+  els.errorBanner.classList.add("hidden");
+  els.agentLoading.classList.remove("hidden");
+  els.generatePlanBtn.disabled = true;
+
+  try {
+    const res = await fetch("/api/agent/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: state.activeLocation.lat,
+        lon: state.activeLocation.lon,
+        name: state.activeLocation.name,
+      }),
+    });
+    if (!res.ok) throw new Error(`Agent failed (${res.status})`);
+    const data = await res.json();
+    if (data.risk) {
+      renderRiskPayload({
+        ...data.risk,
+        community_reports: state.riskPayload?.community_reports || [],
+        audit_log: data.plan_record?.audit_log || state.riskPayload?.audit_log || [],
+        recent_plans: [data.plan_record],
+      });
+    }
+    if (data.plan_record) {
+      renderPlanRecord(data.plan_record);
+    }
+  } catch (err) {
+    els.errorBanner.textContent = `Agentic planning error: ${err.message}`;
+    els.errorBanner.classList.remove("hidden");
+  } finally {
+    els.agentLoading.classList.add("hidden");
+    els.generatePlanBtn.disabled = false;
+  }
+}
+
 async function init() {
-  // Role switcher
   document.querySelectorAll(".role-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".role-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.role = btn.dataset.role;
       if (state.riskPayload) {
+        const currentPlan = state.activePlanRecord;
         renderRiskPayload(state.riskPayload);
+        if (currentPlan) renderPlanRecord(currentPlan);
       }
     });
+  });
+
+  document.querySelectorAll(".lang-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".lang-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.lang = btn.dataset.lang;
+      if (state.activePlanRecord) {
+        renderPlanRecord(state.activePlanRecord);
+      }
+    });
+  });
+
+  els.coordDecision.addEventListener("change", () => {
+    if (els.coordDecision.value === "edit") {
+      els.editFieldsBox.classList.remove("hidden");
+    } else {
+      els.editFieldsBox.classList.add("hidden");
+    }
   });
 
   els.refreshBtn.addEventListener("click", () => {
     if (state.activeLocation) loadRisk(state.activeLocation);
   });
+
+  els.generatePlanBtn.addEventListener("click", generateAgentPlan);
 
   els.useMyLocationBtn.addEventListener("click", () => {
     if (!navigator.geolocation) {
@@ -303,42 +485,62 @@ async function init() {
     );
   });
 
-  els.reviewForm.addEventListener("submit", async (e) => {
+  els.planDecisionForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!state.riskPayload) return;
-
-    const hazardKey = els.reviewHazard.value;
-    const riskLevel =
-      hazardKey === "overall"
-        ? state.riskPayload.overall_level
-        : (state.riskPayload.hazards[hazardKey]?.level || "Normal");
-
-    const body = {
-      lat: state.riskPayload.location.lat,
-      lon: state.riskPayload.location.lon,
-      location_name: state.riskPayload.location.name,
-      hazard: hazardKey,
-      risk_level: riskLevel,
-      action_text: els.reviewActionText.value.trim(),
-      decision: els.reviewDecision.value,
-      coordinator_note: els.reviewNote.value.trim(),
-    };
-
+    if (!state.activePlanRecord) return;
+    els.decisionFeedback.textContent = "Verifying PIN...";
     try {
-      const res = await fetch("/api/reviews", {
+      const res = await fetch(`/api/plans/${state.activePlanRecord.plan_id}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          pin: els.coordPin.value,
+          coordinator_name: els.coordName.value.trim(),
+          reason: els.coordReason.value.trim(),
+          decision: els.coordDecision.value,
+          edited_summary: els.coordEditSummary.value.trim() || null,
+          edited_sms: els.coordEditSms.value.trim() || null,
+        }),
       });
-      if (!res.ok) throw new Error(`Failed to save decision (${res.status})`);
-      els.reviewActionText.value = "";
-      els.reviewNote.value = "";
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.detail || `Error (${res.status})`);
+      }
+      els.coordPin.value = "";
+      els.coordReason.value = "";
+      els.decisionFeedback.textContent = `Recorded: ${payload.plan_record.status}`;
+      renderPlanRecord(payload.plan_record);
+      renderAuditLog(payload.plan_record.audit_log || []);
+    } catch (err) {
+      els.decisionFeedback.textContent = `Rejected: ${err.message}`;
+    }
+  });
+
+  els.reportForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.activeLocation) return;
+    try {
+      const res = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lat: state.activeLocation.lat,
+          lon: state.activeLocation.lon,
+          location_name: state.activeLocation.name,
+          reporter_name: els.repName.value.trim(),
+          reporter_role: state.role,
+          hazard: els.repHazard.value,
+          observation: els.repObservation.value.trim(),
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to save ground report");
+      els.repObservation.value = "";
       const listRes = await fetch(
-        `/api/reviews?lat=${state.riskPayload.location.lat}&lon=${state.riskPayload.location.lon}`
+        `/api/reports?lat=${state.activeLocation.lat}&lon=${state.activeLocation.lon}`
       );
       if (listRes.ok) {
         const listData = await listRes.json();
-        renderReviews(listData.reviews || []);
+        renderReports(listData.reports || []);
       }
     } catch (err) {
       els.errorBanner.textContent = err.message;
@@ -346,7 +548,6 @@ async function init() {
     }
   });
 
-  // Load preset locations and trigger first location
   try {
     const res = await fetch("/api/locations");
     const data = await res.json();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SurakshaSetu — Hyperlocal Community Risk &amp; Action</title>
+  <title>SurakshaSetu — Hyperlocal Community Risk &amp; Agentic Action</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -13,7 +13,7 @@
         <div class="brand-mark" aria-hidden="true">SS</div>
         <div>
           <h1>SurakshaSetu</h1>
-          <p class="subtitle">Hyperlocal Multi-Hazard Risk &amp; Human-Verified Community Action</p>
+          <p class="subtitle">Hyperlocal Multi-Hazard Risk &amp; Human-Verified Agentic Action</p>
         </div>
       </div>
       <div class="role-switch" role="group" aria-label="Select your view">
@@ -38,18 +38,19 @@
           <p class="muted">Delhi-NCR, North Maharashtra, Palghar/MMR, or your GPS coordinates</p>
         </div>
         <div class="geo-actions">
-          <button type="button" id="useMyLocationBtn" class="btn-primary">
+          <button type="button" id="useMyLocationBtn" class="btn-secondary">
             Use My Location
           </button>
           <button type="button" id="refreshBtn" class="btn-secondary">
-            Refresh Data
+            Refresh Risk
+          </button>
+          <button type="button" id="generatePlanBtn" class="btn-primary">
+            Run Agentic Action Plan
           </button>
         </div>
       </div>
 
-      <div id="locationPills" class="location-pills" aria-label="Preset locations">
-        <!-- Populated by app.js -->
-      </div>
+      <div id="locationPills" class="location-pills" aria-label="Preset locations"></div>
     </section>
 
     <section id="statusStrip" class="status-strip hidden">
@@ -71,67 +72,167 @@
 
     <section id="errorBanner" class="error-banner hidden"></section>
 
-    <section id="hazardsGrid" class="hazards-grid" aria-live="polite">
-      <!-- 4 deterministic hazard cards rendered here -->
-    </section>
+    <section id="hazardsGrid" class="hazards-grid" aria-live="polite"></section>
 
-    <section class="coordinator-panel" id="coordinatorPanel">
+    <!-- Agentic Action Plan + Language Tabs + PIN-Gated Approval -->
+    <section class="agent-panel" id="agentPanel">
       <div class="panel-header">
         <div>
-          <h2>Human-in-the-Loop Coordinator Gate</h2>
+          <h2>Agentic Community Action Plan</h2>
           <p class="muted">
-            Prevent false alarms and panic: review deterministic triggers before releasing community advisories.
+            Deterministic risk levels stay locked by rule engine. Warning &amp; Severe plans remain PENDING until PIN-verified coordinator sign-off.
           </p>
+        </div>
+        <div class="lang-switch" role="group" aria-label="Select plan language">
+          <button type="button" class="lang-btn active" data-lang="en">English</button>
+          <button type="button" class="lang-btn" data-lang="hi">हिंदी</button>
+          <button type="button" class="lang-btn" data-lang="mr">मराठी</button>
         </div>
       </div>
 
-      <form id="reviewForm" class="review-form">
-        <div class="form-row">
-          <label>
-            Hazard
-            <select id="reviewHazard" required>
-              <option value="heat">Extreme Heat</option>
-              <option value="flood">Flood &amp; Waterlogging</option>
-              <option value="air_quality">Air Quality (CPCB 24h)</option>
-              <option value="drought">Drought &amp; Water Stress</option>
-              <option value="overall">Overall Community Posture</option>
-            </select>
-          </label>
-          <label>
-            Coordinator Decision
-            <select id="reviewDecision" required>
-              <option value="approved">Approve &amp; Issue Action</option>
-              <option value="held">Hold — Verify Ground Reality</option>
-              <option value="escalated">Escalate to Ward/District Cell</option>
-            </select>
-          </label>
-        </div>
-        <label>
-          Action Message / Advisory Draft
-          <input
-            type="text"
-            id="reviewActionText"
-            required
-            placeholder="e.g., Open ward cooling kiosk &amp; send SMS to outdoor transit workers"
-          />
-        </label>
-        <div class="form-row form-submit-row">
-          <label class="grow">
-            Verification Note (optional)
-            <input
-              type="text"
-              id="reviewNote"
-              placeholder="e.g., Confirmed with Ward 4 volunteer; standpost tanker queued"
-            />
-          </label>
-          <button type="submit" class="btn-primary">Record Human Decision</button>
-        </div>
-      </form>
+      <div id="agentLoading" class="loading-banner hidden">
+        Running SurakshaSetu AI agent loop (calling weather, air quality, flood, risk engine &amp; community report tools)...
+      </div>
 
-      <div class="audit-log">
-        <h3>Recent Coordinator Decisions (SQLite Log)</h3>
-        <div id="reviewsList" class="reviews-list">
-          <p class="muted">No coordinator decisions recorded for this location yet.</p>
+      <div id="planEmptyState" class="empty-box">
+        Click <strong>Run Agentic Action Plan</strong> above to generate a live multilingual action plan and inspect the tool-calling trace.
+      </div>
+
+      <div id="planContent" class="hidden">
+        <div class="plan-meta-bar">
+          <span id="planStatusBadge" class="status-pill">—</span>
+          <span id="planSourceBadge" class="source-pill">—</span>
+          <span id="planConfidenceBadge" class="coords-tag">—</span>
+          <span id="planIdTag" class="coords-tag">—</span>
+        </div>
+
+        <div id="pendingBanner" class="pending-banner hidden">
+          <strong>UNPUBLISHED (PENDING HUMAN SIGN-OFF):</strong> This Warning/Severe plan is held for coordinator verification and has NOT been broadcast.
+        </div>
+
+        <div class="plan-summary-box">
+          <h3>Situational Summary</h3>
+          <p id="planSummaryText"></p>
+          <h4>Why (Rule Engine Telemetry)</h4>
+          <p id="planWhyText" class="why-text"></p>
+          <div class="sms-box">
+            <span class="sms-label">SMS Alert (<span id="planSmsCount">0</span>/159 chars):</span>
+            <code id="planSmsText"></code>
+          </div>
+        </div>
+
+        <div class="plan-actions-grid">
+          <div class="action-col">
+            <h4>Residents</h4>
+            <ul id="planResidentsList"></ul>
+          </div>
+          <div class="action-col">
+            <h4>Commuters</h4>
+            <ul id="planCommutersList"></ul>
+          </div>
+          <div class="action-col">
+            <h4>Coordinators</h4>
+            <ul id="planCoordinatorsList"></ul>
+          </div>
+        </div>
+
+        <!-- PIN-Gated Coordinator Sign-Off -->
+        <div class="coordinator-gate-box">
+          <h3>Coordinator Approval Gate (Server-Verified PIN)</h3>
+          <form id="planDecisionForm" class="review-form">
+            <div class="form-row">
+              <label>
+                Coordinator Name
+                <input type="text" id="coordName" required placeholder="e.g., Priya Kulkarni" />
+              </label>
+              <label>
+                Server PIN
+                <input type="password" id="coordPin" required placeholder="Enter coordinator PIN" />
+              </label>
+              <label>
+                Decision
+                <select id="coordDecision" required>
+                  <option value="approve">Approve &amp; Publish</option>
+                  <option value="edit">Edit &amp; Publish</option>
+                  <option value="reject">Reject / Hold</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Verification Reason (required for audit log)
+              <input type="text" id="coordReason" required placeholder="e.g., Verified field report with Nashik ward team" />
+            </label>
+            <div id="editFieldsBox" class="form-row hidden">
+              <label class="grow">
+                Edited Summary (optional)
+                <input type="text" id="coordEditSummary" placeholder="Override summary before publishing" />
+              </label>
+              <label class="grow">
+                Edited SMS (&lt;160 chars)
+                <input type="text" id="coordEditSms" maxlength="159" placeholder="Override SMS alert text" />
+              </label>
+            </div>
+            <div class="form-row form-submit-row">
+              <button type="submit" class="btn-primary">Submit Coordinator Decision</button>
+              <span id="decisionFeedback" class="muted"></span>
+            </div>
+          </form>
+        </div>
+
+        <!-- Agent Tool-Calling Trace -->
+        <div class="trace-box">
+          <h3>Agent Tool-Calling Trace (SQLite Log)</h3>
+          <div id="agentTraceList" class="trace-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Community Ground Reports & Audit Log -->
+    <section class="two-col-grid">
+      <div class="coordinator-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Community Ground Reports</h2>
+            <p class="muted">Hyperlocal observations read by the agent's <code>get_community_reports</code> tool.</p>
+          </div>
+        </div>
+        <form id="reportForm" class="review-form">
+          <div class="form-row">
+            <label>
+              Your Name
+              <input type="text" id="repName" required placeholder="e.g., Amit Patil" />
+            </label>
+            <label>
+              Hazard
+              <select id="repHazard">
+                <option value="heat">Heat</option>
+                <option value="flood">Flood / Waterlogging</option>
+                <option value="air_quality">Air Quality</option>
+                <option value="drought">Water Scarcity</option>
+                <option value="general">General</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row form-submit-row">
+            <label class="grow">
+              Ground Observation
+              <input type="text" id="repObservation" required placeholder="e.g., Godavari ghat water level rising near Ramkund" />
+            </label>
+            <button type="submit" class="btn-secondary">Log Report</button>
+          </div>
+        </form>
+        <div id="reportsList" class="reviews-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="coordinator-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Coordinator Plan Audit Log</h2>
+            <p class="muted">Immutable SQLite record of plan approvals, edits, and rejections.</p>
+          </div>
+        </div>
+        <div id="auditLogList" class="reviews-list" style="margin-top:12px;">
+          <p class="muted">No plan audit events recorded yet.</p>
         </div>
       </div>
     </section>
@@ -139,8 +240,8 @@
 
   <footer class="footer container">
     <p>
-      SurakshaSetu • Live environmental telemetry via Open-Meteo (Forecast, Air Quality, GloFAS Flood) •
-      Deterministic rules only • SQLite cache for low-connectivity resilience.
+      SurakshaSetu • Open-Meteo Telemetry + Deterministic Rule Engine + google-genai Agentic Layer •
+      SQLite persistence &amp; human-in-the-loop PIN verification.
     </p>
   </footer>
 
