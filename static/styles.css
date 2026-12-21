@@ -14,14 +14,20 @@
   --text-strong: #0f172a;
   --muted: #475569;
 
-  /* Glass surfaces (solid fallback + 70% translucent blur) */
+  /* Glass surfaces (solid fallback + 40% translucent blur) */
   --glass-fallback: #ffffff;
-  --glass-bg: rgba(255, 255, 255, 0.7);
-  --glass-bg-strong: rgba(255, 255, 255, 0.82);
-  --glass-border: rgba(255, 255, 255, 0.85);
-  --glass-stroke: rgba(15, 23, 42, 0.1);
-  --glass-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
-  --surface-soft: rgba(241, 245, 249, 0.78);
+  --glass-bg: rgba(255, 255, 255, 0.4);
+  --glass-bg-strong: rgba(255, 255, 255, 0.56);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-reflection: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.08) 46%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  --glass-stroke: rgba(15, 23, 42, 0.12);
+  --glass-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.9), 0 12px 32px rgba(15, 23, 42, 0.09);
+  --surface-soft: rgba(255, 255, 255, 0.45);
   --radius-glass: 18px;
 
   /* Risk levels ONLY (green, yellow, orange, red) */
@@ -46,35 +52,35 @@
   --font-num: "Space Grotesk", "Manrope", monospace;
 }
 
-/* Soft condition-reactive background tones */
+/* Richer condition-reactive background tones visible through 40% glass */
 body[data-scene="normal"] {
-  --bg-top: #f8faf8;
-  --bg-mid: #eaf6f4;
-  --bg-bottom: #d8efec;
+  --bg-top: #e8f4f2;
+  --bg-mid: #cdebe6;
+  --bg-bottom: #b4e1db;
 }
 
 body[data-scene="heat"] {
-  --bg-top: #fbf8f3;
-  --bg-mid: #f9efe1;
-  --bg-bottom: #e8f3f0;
+  --bg-top: #fef3e2;
+  --bg-mid: #fbd8ad;
+  --bg-bottom: #f3c497;
 }
 
 body[data-scene="flood"] {
-  --bg-top: #f2f5f7;
-  --bg-mid: #e1ecee;
-  --bg-bottom: #d2e6e5;
+  --bg-top: #dce6ec;
+  --bg-mid: #bdd2dd;
+  --bg-bottom: #9fbdc9;
 }
 
 body[data-scene="air_quality"] {
-  --bg-top: #f4f5f6;
-  --bg-mid: #e7ecec;
-  --bg-bottom: #dce8e6;
+  --bg-top: #e4e7eb;
+  --bg-mid: #ccd4da;
+  --bg-bottom: #b7c4ca;
 }
 
 body[data-scene="drought"] {
-  --bg-top: #faf7f2;
-  --bg-mid: #f3eadb;
-  --bg-bottom: #e7efe9;
+  --bg-top: #f9efe0;
+  --bg-mid: #edd6b5;
+  --bg-bottom: #dfc097;
 }
 
 * {
@@ -130,21 +136,26 @@ h1, h2, h3, h4 {
 /* Glass surface mixin with solid fallback */
 .glass-surface,
 .card,
-.risk-card {
-  background: var(--glass-fallback);
+.risk-card,
+.plan-box,
+.incoming-item {
+  background-color: var(--glass-fallback);
   border: 1px solid var(--glass-stroke);
   border-radius: var(--radius-glass);
   box-shadow: var(--glass-shadow);
 }
 
-@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+@supports ((backdrop-filter: blur(22px)) or (-webkit-backdrop-filter: blur(22px))) {
   .glass-surface,
   .card,
-  .risk-card {
-    background: var(--glass-bg);
+  .risk-card,
+  .plan-box,
+  .incoming-item {
+    background-color: var(--glass-bg);
+    background-image: var(--glass-reflection);
     border: 1px solid var(--glass-border);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
-    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
   }
 }
 
@@ -170,24 +181,7 @@ h1, h2, h3, h4 {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
-}
-
-.brand-mark {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.brand-mark svg {
-  width: 22px;
-  height: 22px;
 }
 
 .brand-text {
@@ -883,7 +877,6 @@ button,
 }
 
 .risk-card {
-  border-top: 4px solid var(--unavail-c);
   padding: 18px;
   display: flex;
   flex-direction: column;
@@ -891,14 +884,9 @@ button,
   animation: cardEnter 0.4s ease both;
 }
 
-.risk-card.risk-Normal { border-top-color: var(--normal-c); }
-.risk-card.risk-Watch { border-top-color: var(--watch-c); }
-.risk-card.risk-Warning { border-top-color: var(--warning-c); }
 .risk-card.risk-Severe {
-  border-top-color: var(--severe-c);
   animation: cardEnter 0.4s ease both, severePulse 2.2s ease-in-out infinite;
 }
-.risk-card.risk-Unavailable { border-top-color: var(--unavail-c); }
 
 @keyframes severePulse {
   0%, 100% {
@@ -1177,15 +1165,11 @@ button,
 }
 
 .plan-box {
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--glass-stroke);
-  border-radius: 14px;
   padding: 14px;
 }
 
 .plan-box.is-pending {
-  background: var(--warning-bg);
-  border-color: rgba(194, 65, 12, 0.35);
+  border-color: rgba(255, 255, 255, 0.85);
 }
 
 .plan-top {
@@ -1249,9 +1233,6 @@ button,
 }
 
 .incoming-item {
-  background: var(--glass-bg-strong);
-  border: 1px solid var(--glass-stroke);
-  border-radius: 12px;
   padding: 12px;
   font-size: 0.86rem;
 }

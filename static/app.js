@@ -456,57 +456,57 @@ const weatherScene = (() => {
     const h = window.innerHeight;
     particles = [];
     if (kind === "flood") {
-      for (let i = 0; i < 65; i++) {
+      for (let i = 0; i < 85; i++) {
         particles.push({
           x: Math.random() * w,
           y: Math.random() * h,
-          len: 14 + Math.random() * 16,
-          vy: 7 + Math.random() * 5,
-          vx: -1.4,
-          alpha: 0.14 + Math.random() * 0.16,
+          len: 16 + Math.random() * 18,
+          vy: 7.5 + Math.random() * 5,
+          vx: -1.5,
+          alpha: 0.22 + Math.random() * 0.2,
         });
       }
     } else if (kind === "air_quality") {
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 10; i++) {
         particles.push({
           x: Math.random() * w,
-          y: (i / 8) * h * 0.85 + 20,
-          rw: 240 + Math.random() * 260,
-          rh: 55 + Math.random() * 45,
-          vx: 0.25 + Math.random() * 0.3,
-          alpha: 0.08 + Math.random() * 0.07,
+          y: (i / 10) * h * 0.88 + 20,
+          rw: 260 + Math.random() * 280,
+          rh: 65 + Math.random() * 50,
+          vx: 0.25 + Math.random() * 0.35,
+          alpha: 0.14 + Math.random() * 0.1,
         });
       }
     } else if (kind === "drought") {
-      for (let i = 0; i < 36; i++) {
+      for (let i = 0; i < 46; i++) {
         particles.push({
           x: Math.random() * w,
           y: Math.random() * h,
-          r: 1.5 + Math.random() * 2.5,
-          vx: 0.3 + Math.random() * 0.45,
+          r: 1.8 + Math.random() * 2.8,
+          vx: 0.32 + Math.random() * 0.45,
           vy: -0.15 + Math.random() * 0.3,
-          alpha: 0.14 + Math.random() * 0.16,
+          alpha: 0.22 + Math.random() * 0.18,
         });
       }
     } else if (kind === "heat") {
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 28; i++) {
         particles.push({
           x: Math.random() * w,
           y: Math.random() * h,
-          r: 2 + Math.random() * 3,
-          vy: -(0.25 + Math.random() * 0.35),
-          alpha: 0.12 + Math.random() * 0.14,
+          r: 2.2 + Math.random() * 3.4,
+          vy: -(0.28 + Math.random() * 0.38),
+          alpha: 0.18 + Math.random() * 0.18,
         });
       }
     } else {
       // Gentle clouds
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         particles.push({
           x: Math.random() * w,
-          y: 35 + Math.random() * (h * 0.28),
-          scale: 0.7 + Math.random() * 0.7,
-          vx: 0.18 + Math.random() * 0.2,
-          alpha: 0.32 + Math.random() * 0.2,
+          y: 35 + Math.random() * (h * 0.35),
+          scale: 0.8 + Math.random() * 0.8,
+          vx: 0.2 + Math.random() * 0.22,
+          alpha: 0.44 + Math.random() * 0.24,
         });
       }
     }
@@ -538,11 +538,11 @@ const weatherScene = (() => {
 
     if (scene === "heat") {
       const pulse = 1 + 0.08 * Math.sin(elapsed * 1.8);
-      const gx = w - 120;
-      const gy = 110;
-      const grad = ctx.createRadialGradient(gx, gy, 14, gx, gy, 190 * pulse);
-      grad.addColorStop(0, "rgba(249, 115, 22, 0.28)");
-      grad.addColorStop(0.5, "rgba(251, 146, 60, 0.12)");
+      const gx = w - 140;
+      const gy = 120;
+      const grad = ctx.createRadialGradient(gx, gy, 18, gx, gy, 240 * pulse);
+      grad.addColorStop(0, "rgba(249, 115, 22, 0.42)");
+      grad.addColorStop(0.5, "rgba(251, 146, 60, 0.18)");
       grad.addColorStop(1, "rgba(251, 146, 60, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
