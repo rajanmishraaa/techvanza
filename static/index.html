@@ -6,31 +6,47 @@
   <title>SurakshaSetu — District Weather &amp; Risk Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Sora:wght@600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body data-scene="normal">
   <canvas id="weatherSceneCanvas" class="weather-canvas" aria-hidden="true"></canvas>
 
-  <header class="topbar">
-    <div class="container topbar-inner">
+  <header class="topbar-wrap">
+    <div class="topbar glass-surface">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 3l7 4v5c0 4.5-3 8.2-7 9.5-4-1.3-7-5-7-9.5V7l7-4z"/>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.8l7.2 3.4v5.2c0 4.6-3.1 8.5-7.2 9.8-4.1-1.3-7.2-5.2-7.2-9.8V6.2L12 2.8z"/>
+            <path d="M12 8.2c-1.8 2.2-2.8 3.6-2.8 5a2.8 2.8 0 0 0 5.6 0c0-1.4-1-2.8-2.8-5z"/>
           </svg>
         </div>
-        <div>
-          <h1>SurakshaSetu</h1>
-          <p class="subtitle">District Weather, Risk &amp; Community Safety</p>
+        <div class="brand-text">
+          <h1><span class="brand-main">Suraksha</span><span class="brand-accent">Setu</span></h1>
+          <p class="subtitle">District Weather &amp; Safety Portal</p>
         </div>
       </div>
 
       <nav class="view-tabs" aria-label="Primary views">
+        <span class="tab-glider" aria-hidden="true"></span>
         <button type="button" class="view-tab active" data-view="resident">Resident</button>
         <button type="button" class="view-tab" data-view="coordinator">Coordinator</button>
       </nav>
+
+      <div class="nav-sim-controls">
+        <label class="sim-switch-wrap" for="simToggle">
+          <input type="checkbox" id="simToggle" class="sim-switch-input" />
+          <span class="sim-switch-track" aria-hidden="true"><span class="sim-switch-thumb"></span></span>
+          <span class="sim-switch-text">Simulation</span>
+        </label>
+        <select id="simScenarioSelect" class="sim-select" aria-label="Simulation scenario" disabled>
+          <option value="delhi_heatwave">Delhi Heatwave</option>
+          <option value="delhi_smog">Delhi Severe Smog</option>
+          <option value="north_mh_drought">North Maharashtra Drought</option>
+          <option value="flash_flood">Flash Flood (Virar)</option>
+        </select>
+      </div>
     </div>
   </header>
 
@@ -63,18 +79,6 @@
         <div class="location-btns">
           <button type="button" id="useMyLocationBtn" class="btn-secondary">Use My Location</button>
           <button type="button" id="refreshBtn" class="btn-secondary">Refresh</button>
-        </div>
-        <div class="sim-bar">
-          <label class="sim-toggle-label">
-            <input type="checkbox" id="simToggle" />
-            <span>Simulation Mode</span>
-          </label>
-          <select id="simScenarioSelect" class="sim-select" disabled>
-            <option value="delhi_heatwave">Delhi Heatwave</option>
-            <option value="delhi_smog">Delhi Severe Smog</option>
-            <option value="north_mh_drought">North Maharashtra Drought</option>
-            <option value="flash_flood">Flash Flood (Virar)</option>
-          </select>
         </div>
       </div>
 
