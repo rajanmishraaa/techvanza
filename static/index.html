@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SurakshaSetu — Hyperlocal Community Safety</title>
+  <title>SurakshaSetu — District Disaster &amp; Risk Advisory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
@@ -11,30 +14,27 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">SS</div>
-        <div>
-          <h1>SurakshaSetu</h1>
-          <p class="subtitle">Hyperlocal Risk &amp; Human-Verified Action</p>
-        </div>
+        <h1>SurakshaSetu</h1>
+        <p class="subtitle">District Risk &amp; Community Advisory Portal</p>
       </div>
 
       <nav class="view-tabs" aria-label="Primary views">
         <button type="button" class="view-tab active" data-view="resident">Resident</button>
-        <button type="button" class="view-tab" data-view="coordinator">Coordinator (PIN)</button>
+        <button type="button" class="view-tab" data-view="coordinator">Coordinator</button>
       </nav>
     </div>
   </header>
 
   <main class="container">
-    <!-- Large SIMULATED DATA Banner (shown everywhere when Simulation Mode is ON) -->
+    <!-- Solid SIMULATED DATA Banner (no stripes) -->
     <section id="simBanner" class="sim-banner hidden" role="alert">
-      <div class="sim-banner-title">⚠ SIMULATED DATA — TRAINING / DEMO SCENARIO</div>
-      <div id="simBannerDesc" class="sim-banner-sub">Synthetic values fed through risk engine &amp; agent. Stored separately from live alerts.</div>
+      <div class="sim-banner-title">SIMULATED DATA — TRAINING / DEMO SCENARIO</div>
+      <div id="simBannerDesc" class="sim-banner-sub">Synthetic values routed through the risk engine. Stored separately from live alerts.</div>
     </section>
 
     <!-- Offline & Queue Status Banners -->
     <section id="offlineBanner" class="offline-banner hidden" role="status">
-      <strong>Offline Mode:</strong> <span id="offlineStatusText">Offline, last updated —</span>
+      <strong>Offline:</strong> <span id="offlineStatusText">Offline, last updated —</span>
     </section>
 
     <section id="queueBanner" class="queue-banner hidden" role="status">
@@ -48,16 +48,16 @@
     <section class="card location-bar">
       <div class="location-bar-top">
         <div class="picker-wrap">
-          <label for="locationSelect" class="sr-only">Location</label>
+          <label for="locationSelect" class="field-label">Location</label>
           <select id="locationSelect" class="location-select"></select>
         </div>
         <div class="location-btns">
-          <button type="button" id="useMyLocationBtn" class="btn-secondary">📍 Use My Location</button>
-          <button type="button" id="refreshBtn" class="btn-secondary">↻ Refresh</button>
+          <button type="button" id="useMyLocationBtn" class="btn-secondary">Use My Location</button>
+          <button type="button" id="refreshBtn" class="btn-secondary">Refresh</button>
         </div>
       </div>
 
-      <div id="locationPills" class="location-pills" aria-label="Quick city pills"></div>
+      <div id="locationPills" class="location-pills" aria-label="Quick city list"></div>
 
       <div class="sim-bar">
         <label class="sim-toggle-label">
@@ -75,19 +75,19 @@
       <div class="meta-strip">
         <span id="globalSourceMeta">Source: —</span>
         <span id="globalUpdatedMeta">Last updated: —</span>
-        <span id="globalStaleBadge" class="stale-badge hidden">STALE CACHE</span>
+        <span id="globalStaleBadge" class="stale-badge hidden">STALE</span>
       </div>
     </section>
 
     <!-- ===================== RESIDENT VIEW ===================== -->
     <section id="residentView">
       <!-- Emergency 112 + Quick Safety Check-in -->
-      <section class="emergency-strip">
-        <a href="tel:112" class="btn-emergency">📞 Emergency: Call 112</a>
+      <section class="card emergency-strip">
+        <a href="tel:112" class="btn-emergency">Emergency: Call 112</a>
         <div class="checkin-group">
           <input type="text" id="checkinName" class="checkin-input" placeholder="Your name (optional)" />
-          <button type="button" id="btnImSafe" class="btn-safe">✓ I'm Safe</button>
-          <button type="button" id="btnNeedHelp" class="btn-help">🆘 Need Help</button>
+          <button type="button" id="btnImSafe" class="btn-safe">I'm Safe</button>
+          <button type="button" id="btnNeedHelp" class="btn-help">Need Help</button>
         </div>
       </section>
       <div id="checkinFeedback" class="feedback-line hidden"></div>
@@ -99,11 +99,11 @@
           <button type="button" class="lang-btn" data-lang="hi">हिंदी</button>
           <button type="button" class="lang-btn" data-lang="mr">मराठी</button>
         </div>
-        <button type="button" id="readAloudBtn" class="btn-primary">🔊 Read Aloud</button>
+        <button type="button" id="readAloudBtn" class="btn-primary">Read Aloud</button>
       </section>
 
-      <!-- Four Big Colour-Coded Risk Cards (Icon + Word, never colour alone) -->
-      <section id="hazardsGrid" class="hazards-grid" aria-live="polite"></section>
+      <!-- Four Risk Cards (Compact List with Thick Coloured Left Border, Icon + Word) -->
+      <section id="hazardsGrid" class="hazards-list" aria-live="polite"></section>
 
       <!-- What To Do Now (3 Short Steps) -->
       <section class="card steps-card">
@@ -117,18 +117,18 @@
       <!-- Approved Alerts Only -->
       <section class="card approved-card">
         <div class="card-head">
-          <h2 id="approvedHeading">Coordinator-Approved Alerts</h2>
-          <span class="meta-tag">Only APPROVED alerts shown</span>
+          <h2 id="approvedHeading">Approved Alerts</h2>
+          <span class="meta-tag">Approved notices only</span>
         </div>
         <div id="approvedAlertsContainer">
-          <p class="muted">No coordinator-approved emergency alerts for this location.</p>
+          <p class="muted">No coordinator-approved alerts for this location.</p>
         </div>
       </section>
 
       <!-- Leaflet + OpenStreetMap Map -->
       <section class="card map-card">
         <div class="card-head">
-          <h2 id="mapHeading">Hyperlocal Risk Map</h2>
+          <h2 id="mapHeading">Risk Map</h2>
           <span id="mapMeta" class="meta-tag">OpenStreetMap • —</span>
         </div>
         <div id="riskMap" class="risk-map"></div>
@@ -173,8 +173,8 @@
     <section id="coordinatorView" class="hidden">
       <!-- PIN Lock Screen -->
       <section id="coordLockBox" class="card lock-card">
-        <h2>Coordinator Access (Server-Verified PIN)</h2>
-        <p class="muted">Enter your coordinator name and server PIN to review pending alerts, agent traces, and unverified reports.</p>
+        <h2>Coordinator Sign-In (PIN Required)</h2>
+        <p class="muted">Enter your coordinator name and PIN to review pending advisories, activity logs, and unverified reports.</p>
         <form id="coordUnlockForm" class="stack-form">
           <div class="form-row">
             <label>
@@ -187,7 +187,7 @@
             </label>
           </div>
           <div class="form-actions">
-            <button type="submit" class="btn-primary">Unlock Coordinator Console</button>
+            <button type="submit" class="btn-primary">Unlock Console</button>
             <span id="unlockError" class="error-inline"></span>
           </div>
         </form>
@@ -197,36 +197,36 @@
       <section id="coordConsole" class="hidden">
         <section class="card coord-toolbar">
           <div>
-            <strong>Signed in:</strong> <span id="activeCoordLabel">—</span>
+            <strong>Coordinator:</strong> <span id="activeCoordLabel">—</span>
             <div class="muted" id="coordThresholdNotice">Prototype thresholds — human sign-off required.</div>
           </div>
           <div class="coord-toolbar-actions">
-            <button type="button" id="runAgentBtn" class="btn-primary">⚡ Run Agentic Plan</button>
+            <button type="button" id="runAgentBtn" class="btn-primary">Create action plan</button>
             <button type="button" id="lockCoordBtn" class="btn-secondary">Lock</button>
           </div>
         </section>
 
         <div id="agentLoading" class="loading-banner hidden">
-          Running SurakshaSetu AI agent (calling weather, air quality, flood, risk engine &amp; community report tools)...
+          Preparing draft action plan from weather, air quality, flood, and community report records...
         </div>
 
         <!-- Pending Plans (with evidence, confidence, Approve/Edit/Reject, Copy SMS, WhatsApp) -->
         <section class="card">
           <div class="card-head">
             <h2>Pending &amp; Recent Action Plans</h2>
-            <span class="meta-tag">Rule-engine levels locked</span>
+            <span class="meta-tag">Risk levels set by rules</span>
           </div>
           <div id="pendingPlansList" class="stack-list"></div>
         </section>
 
-        <!-- Agent Trace Timeline -->
+        <!-- Activity Log -->
         <section class="card">
           <div class="card-head">
-            <h2>Agent Trace Timeline (SQLite)</h2>
+            <h2>Activity log</h2>
             <span id="tracePlanLabel" class="meta-tag">Latest run</span>
           </div>
           <div id="agentTraceList" class="trace-list">
-            <p class="muted">Run or select a plan to inspect the agent's tool-calling steps.</p>
+            <p class="muted">Create or select a plan to inspect the activity log.</p>
           </div>
         </section>
 
@@ -243,8 +243,8 @@
           <!-- Audit Log -->
           <div class="card">
             <div class="card-head">
-              <h2>Coordinator Audit Log</h2>
-              <span class="meta-tag">SQLite immutable log</span>
+              <h2>Audit Log</h2>
+              <span class="meta-tag">Coordinator decisions</span>
             </div>
             <div id="auditLogList" class="stack-list"></div>
           </div>
@@ -254,7 +254,7 @@
   </main>
 
   <footer class="footer container">
-    SurakshaSetu • Open-Meteo Telemetry + Deterministic Rule Engine + Human-in-the-Loop Gate • Prototype thresholds only.
+    SurakshaSetu • Open-Meteo Data + Deterministic Risk Rules + Coordinator Review • Prototype thresholds only.
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

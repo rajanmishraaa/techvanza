@@ -7,8 +7,8 @@ const STORAGE_KEYS = {
 const I18N = {
   en: {
     stepsHeading: "What to do now (3 short steps)",
-    approvedHeading: "Coordinator-Approved Alerts",
-    mapHeading: "Hyperlocal Risk Map",
+    approvedHeading: "Approved Alerts",
+    mapHeading: "Risk Map",
     reportHeading: "Report Local Issue",
     reportType: "Issue Type",
     yourName: "Your Name",
@@ -121,19 +121,11 @@ const I18N = {
   },
 };
 
-const LEVEL_ICONS = {
-  Normal: "✓",
-  Watch: "👁",
-  Warning: "⚠",
-  Severe: "🚨",
-  Unavailable: "?",
-};
-
 const HAZARD_SVGS = {
-  heat: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`,
-  flood: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/><path d="M3 20c2-1.5 4-1.5 6 0s4 1.5 6 0 4-1.5 6 0"/></svg>`,
-  air_quality: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>`,
-  drought: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v6m0 0-3-3m3 3 3-3"/><path d="M5 12a7 7 0 0 0 14 0c0-3-2-5-7-9-5 4-7 6-7 9z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>`,
+  heat: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`,
+  flood: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l5 5.5a6.5 6.5 0 1 1-10 0z"/><path d="M3 20c2-1.2 4-1.2 6 0s4 1.2 6 0 4-1.2 6 0"/></svg>`,
+  air_quality: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h11a2 2 0 1 0-2-2M4 13h14a2 2 0 1 1-2 2M4 18h8"/></svg>`,
+  drought: `<svg class="hazard-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c-3 4-5 6.5-5 9.5a5 5 0 0 0 10 0c0-3-2-5.5-5-9.5z"/><line x1="4" y1="4" x2="20" y2="20"/></svg>`,
 };
 
 const state = {
@@ -392,24 +384,32 @@ function renderResidentView(data) {
     const card = document.createElement("article");
     card.className = `risk-card risk-${h.level}`;
     const word = dict.levels[h.level] || h.level;
-    const icon = LEVEL_ICONS[h.level] || "•";
     const title = dict.hazards[key] || h.title;
     const staleTag = h.stale ? ' <span class="stale-badge">STALE</span>' : "";
     const simTag = data.simulated ? ' <span class="sim-pill">SIMULATED DATA</span>' : "";
+    const rawDetails = JSON.stringify(
+      { threshold_label: h.threshold_label, triggers: h.triggers },
+      null,
+      2
+    );
     card.innerHTML = `
       <div class="risk-card-top">
         <div class="risk-title-wrap">
           ${HAZARD_SVGS[key] || ""}
           <h3>${esc(title)}</h3>
         </div>
-        <span class="risk-word-pill">${icon} ${esc(word)}</span>
+        <span class="risk-word-pill">${esc(word)}</span>
       </div>
       <div class="risk-numbers">${esc(h.trigger_summary)}</div>
       <div class="risk-source-line">
         ${simTag}
-        <strong>Source:</strong> ${esc(h.data_source)}${staleTag}<br/>
-        <strong>Last updated:</strong> ${esc(fmtTime(h.fetched_at || state.lastUpdatedIso))}
+        <strong>Source:</strong> ${esc(h.data_source)}${staleTag} •
+        <strong>Updated:</strong> ${esc(fmtTime(h.fetched_at || state.lastUpdatedIso))}
       </div>
+      <details class="tech-details">
+        <summary>Details</summary>
+        <pre>${esc(rawDetails)}</pre>
+      </details>
     `;
     els.hazardsGrid.appendChild(card);
   }
@@ -470,7 +470,7 @@ function renderCoordinatorView(data) {
   const plans = data.recent_plans || [];
   if (!plans.length) {
     els.pendingPlansList.innerHTML =
-      '<p class="muted">No plans generated yet for this location. Click "Run Agentic Plan" above.</p>';
+      '<p class="muted">No plans generated yet for this location. Click "Create action plan" above.</p>';
   } else {
     els.pendingPlansList.innerHTML = plans
       .map((rec) => {
@@ -479,32 +479,45 @@ function renderCoordinatorView(data) {
         const waText = encodeURIComponent(
           `[SurakshaSetu ${rec.overall_level}] ${rec.location_name}: ${pl.summary || ""} (${sms})`
         );
+        const techMeta = JSON.stringify(
+          {
+            plan_id: rec.plan_id,
+            source_mode: rec.source_mode,
+            model_used: rec.model_used,
+            confidence: pl.confidence || "medium",
+            hazard_levels: rec.hazard_levels,
+            trace_steps: (rec.trace || []).length,
+            created_at: rec.created_at,
+          },
+          null,
+          2
+        );
         return `
           <div class="plan-box ${rec.status === "PENDING" ? "is-pending" : ""}" data-plan-id="${esc(rec.plan_id)}">
             <div class="plan-top">
               <div>
                 ${rec.is_simulated ? '<span class="sim-pill">SIMULATED DATA</span> ' : ""}
-                <strong>${esc(rec.location_name)}</strong> • Rule Level: <strong>${esc(rec.overall_level)}</strong>
+                <strong>${esc(rec.location_name)}</strong> • Level: <strong>${esc(rec.overall_level)}</strong>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <span class="badge badge-${esc(rec.status)}">${esc(rec.status)}</span>
-                <span class="badge badge-${esc(rec.source_mode)}">${rec.source_mode === "template" ? "template" : esc(rec.model_used)}</span>
                 <span class="meta-tag">Confidence: ${esc(pl.confidence || "medium")}</span>
               </div>
             </div>
             <div><strong>Summary:</strong> ${esc(pl.summary || "")}</div>
             <div class="muted"><strong>Evidence:</strong> ${esc(pl.why || "")}</div>
             <div class="sms-preview">SMS (${sms.length}/159): ${esc(sms)}</div>
-            <div class="muted" style="margin-top:4px;">
-              Created: ${esc(fmtTime(rec.created_at))} • Trace steps: ${(rec.trace || []).length}
-            </div>
+            <details class="tech-details">
+              <summary>Details</summary>
+              <pre>${esc(techMeta)}</pre>
+            </details>
             <div class="plan-btn-row">
               <button type="button" class="btn-approve" data-action="approve" data-plan="${esc(rec.plan_id)}">Approve</button>
               <button type="button" class="btn-edit" data-action="edit" data-plan="${esc(rec.plan_id)}">Edit</button>
               <button type="button" class="btn-reject" data-action="reject" data-plan="${esc(rec.plan_id)}">Reject</button>
               <button type="button" class="btn-secondary" data-copy-sms="${esc(sms)}">Copy SMS</button>
               <a class="btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text=${waText}">WhatsApp Share</a>
-              <button type="button" class="btn-secondary" data-show-trace="${esc(rec.plan_id)}">View Trace</button>
+              <button type="button" class="btn-secondary" data-show-trace="${esc(rec.plan_id)}">View Log</button>
             </div>
           </div>
         `;
@@ -611,15 +624,15 @@ function renderTraceTimeline(planRecord) {
             ? s.output
             : null;
       const snippet =
-        payload && Object.keys(payload).length ? JSON.stringify(payload).slice(0, 260) : "";
+        payload && Object.keys(payload).length ? JSON.stringify(payload, null, 2) : "";
       return `
         <div class="trace-item trace-${esc(s.step_type)}">
           <div class="plan-top">
-            <strong>#${s.step_index} [${esc(s.step_type)}] ${esc(s.tool_name || "")}</strong>
+            <strong>#${s.step_index} ${esc(s.tool_name || s.step_type)}</strong>
             <span class="muted">${esc(fmtTime(s.created_at))}</span>
           </div>
           <div>${esc(s.note || "")}</div>
-          ${snippet ? `<pre class="trace-payload">${esc(snippet)}</pre>` : ""}
+          ${snippet ? `<details class="tech-details"><summary>Details</summary><pre class="trace-payload">${esc(snippet)}</pre></details>` : ""}
         </div>
       `;
     })
@@ -765,7 +778,7 @@ function toggleReadAloud() {
   }
   if (window.speechSynthesis.speaking) {
     window.speechSynthesis.cancel();
-    els.readAloudBtn.textContent = "🔊 Read Aloud";
+    els.readAloudBtn.textContent = "Read Aloud";
     return;
   }
   if (!state.riskPayload) return;
@@ -775,8 +788,8 @@ function toggleReadAloud() {
   const text = `${state.riskPayload.location.name}. ${levelWord}. ${dict.stepsHeading}. ${steps.join(" ")}`;
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = state.lang === "hi" ? "hi-IN" : state.lang === "mr" ? "mr-IN" : "en-IN";
-  utter.onend = () => { els.readAloudBtn.textContent = "🔊 Read Aloud"; };
-  els.readAloudBtn.textContent = "⏹ Stop";
+  utter.onend = () => { els.readAloudBtn.textContent = "Read Aloud"; };
+  els.readAloudBtn.textContent = "Stop";
   window.speechSynthesis.speak(utter);
 }
 
