@@ -102,7 +102,7 @@ body {
   font-size: 15px;
   transition: background 0.6s ease;
   position: relative;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 h1, h2, h3, h4 {
@@ -168,6 +168,16 @@ h1, h2, h3, h4 {
   max-width: 1440px;
   margin: 12px auto 0;
   padding: 0 20px;
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+  will-change: transform, opacity;
+}
+
+.topbar-wrap.nav-hidden {
+  transform: translateY(calc(-100% - 24px));
+  opacity: 0;
+  pointer-events: none;
 }
 
 .topbar {

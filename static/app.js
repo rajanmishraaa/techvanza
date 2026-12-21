@@ -1116,8 +1116,96 @@ function toggleReadAloud() {
   window.speechSynthesis.speak(utter);
 }
 
+function initNavbarAutoHide() {
+  const topbarWrap = document.querySelector(".topbar-wrap");
+  if (!topbarWrap) return;
+
+  const lastTopByContainer = new WeakMap();
+  let lastWindowTop = window.scrollY || document.documentElement.scrollTop || 0;
+  let ticking = false;
+
+  function isSimDropdownActive() {
+    const sel = els.simScenarioSelect;
+    if (!sel) return false;
+    return document.activeElement === sel || sel.matches(":focus");
+  }
+
+  function evaluateScroll(container) {
+    if (isSimDropdownActive()) {
+      topbarWrap.classList.remove("nav-hidden");
+      return;
+    }
+
+    const isRoot =
+      !container ||
+      container === window ||
+      container === document ||
+      container === document.documentElement ||
+      container === document.body;
+
+    let currentTop = 0;
+    let prevTop = 0;
+
+    if (isRoot) {
+      currentTop = Math.max(
+        0,
+        window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0
+      );
+      prevTop = lastWindowTop;
+      lastWindowTop = currentTop;
+    } else {
+      currentTop = Math.max(0, container.scrollTop || 0);
+      prevTop = lastTopByContainer.get(container) ?? currentTop;
+      lastTopByContainer.set(container, currentTop);
+    }
+
+    const delta = currentTop - prevTop;
+    if (currentTop <= 16) {
+      topbarWrap.classList.remove("nav-hidden");
+    } else if (delta > 6 && currentTop > 48) {
+      topbarWrap.classList.add("nav-hidden");
+    } else if (delta < -4) {
+      topbarWrap.classList.remove("nav-hidden");
+    }
+  }
+
+  function onScrollEvent(e) {
+    const target = e.target;
+    if (
+      target &&
+      target !== document &&
+      target !== document.documentElement &&
+      target !== document.body &&
+      target.classList &&
+      (target.classList.contains("trace-list") || target.closest(".leaflet-container"))
+    ) {
+      return;
+    }
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(() => {
+        evaluateScroll(target);
+        ticking = false;
+      });
+    }
+  }
+
+  window.addEventListener("scroll", () => onScrollEvent({ target: window }), { passive: true });
+  document.addEventListener("scroll", onScrollEvent, { capture: true, passive: true });
+
+  if (els.simScenarioSelect) {
+    els.simScenarioSelect.addEventListener("focus", () => {
+      topbarWrap.classList.remove("nav-hidden");
+    });
+    els.simScenarioSelect.addEventListener("pointerdown", () => {
+      topbarWrap.classList.remove("nav-hidden");
+    });
+  }
+}
+
 function init() {
   weatherScene.initCanvas();
+  initNavbarAutoHide();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }

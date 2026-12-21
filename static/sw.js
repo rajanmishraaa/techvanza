@@ -1,4 +1,4 @@
-const CACHE_NAME = "surakshasetu-offline-v5";
+const CACHE_NAME = "surakshasetu-offline-v6";
 const APP_SHELL = [
   "/",
   "/static/styles.css",
