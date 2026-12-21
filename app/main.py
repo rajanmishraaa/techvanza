@@ -20,6 +20,7 @@ from app.config import (
 )
 from app.db import (
     add_community_report,
+    add_safety_checkin,
     apply_coordinator_plan_decision,
     get_action_plan,
     init_db,
@@ -27,6 +28,7 @@ from app.db import (
     list_community_reports,
     list_coordinator_reviews,
     list_plan_audit_log,
+    list_safety_checkins,
     record_coordinator_review,
 )
 from app.open_meteo import fetch_all_sources, make_cache_key
@@ -69,9 +71,33 @@ class CommunityReportIn(BaseModel):
     location_name: str = Field(..., min_length=1, max_length=120)
     reporter_name: str = Field(..., min_length=1, max_length=80)
     reporter_role: Literal["resident", "commuter", "volunteer", "coordinator"] = "resident"
-    hazard: Literal["heat", "flood", "air_quality", "drought", "general"]
+    hazard: Literal[
+        "flooded_road",
+        "water_shortage",
+        "smoke",
+        "heat_illness",
+        "other",
+        "heat",
+        "flood",
+        "air_quality",
+        "drought",
+        "general",
+    ]
     observation: str = Field(..., min_length=3, max_length=400)
     severity_hint: Literal["low", "moderate", "urgent"] = "moderate"
+
+
+class SafetyCheckinIn(BaseModel):
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    location_name: str = Field(..., min_length=1, max_length=120)
+    person_name: str = Field(default="Resident", min_length=1, max_length=80)
+    status: Literal["safe", "need_help"]
+    note: str = Field(default="", max_length=300)
+
+
+class PinVerifyIn(BaseModel):
+    pin: str = Field(..., min_length=1, max_length=64)
 
 
 class AgentPlanRequest(BaseModel):
@@ -114,6 +140,20 @@ async def index() -> FileResponse:
     return FileResponse(index_path)
 
 
+@app.get("/sw.js")
+async def service_worker() -> FileResponse:
+    sw_path = STATIC_DIR / "sw.js"
+    if not sw_path.exists():
+        raise HTTPException(status_code=404, detail="Service worker not found")
+    return FileResponse(sw_path, media_type="application/javascript")
+
+
+@app.post("/api/coordinator/verify")
+async def verify_coordinator(body: PinVerifyIn) -> dict[str, Any]:
+    _verify_coordinator_pin(body.pin)
+    return {"verified": True}
+
+
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "app": "SurakshaSetu"}
@@ -152,11 +192,17 @@ async def get_risk(
         location_name=resolved_name,
     )
     location_key = make_cache_key(lat, lon)
+    all_plans = list_action_plans(location_key=location_key, limit=10)
+    approved_plans = [
+        p for p in all_plans if p["status"] in ("APPROVED", "EDITED_APPROVED") and p["published"]
+    ]
     result["recent_coordinator_reviews"] = list_coordinator_reviews(
         location_key=location_key, limit=10
     )
-    result["recent_plans"] = list_action_plans(location_key=location_key, limit=5)
-    result["community_reports"] = list_community_reports(location_key=location_key, limit=10)
+    result["recent_plans"] = all_plans
+    result["approved_plans"] = approved_plans
+    result["community_reports"] = list_community_reports(location_key=location_key, limit=15)
+    result["safety_checkins"] = list_safety_checkins(location_key=location_key, limit=15)
     result["audit_log"] = list_plan_audit_log(location_key=location_key, limit=15)
     return result
 
@@ -174,6 +220,20 @@ async def generate_agent_plan(body: AgentPlanRequest) -> dict[str, Any]:
         location_name=resolved_name,
     )
     return outcome
+
+
+@app.get("/api/plans/approved")
+async def get_approved_plans(
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0),
+    limit: int = Query(default=10, ge=1, le=50),
+) -> dict[str, Any]:
+    location_key = make_cache_key(lat, lon) if lat is not None and lon is not None else None
+    plans = list_action_plans(location_key=location_key, limit=limit)
+    approved = [
+        p for p in plans if p["status"] in ("APPROVED", "EDITED_APPROVED") and p["published"]
+    ]
+    return {"plans": approved}
 
 
 @app.get("/api/plans")
@@ -263,6 +323,29 @@ async def get_reports(
 ) -> dict[str, Any]:
     location_key = make_cache_key(lat, lon)
     return {"reports": list_community_reports(location_key=location_key, limit=limit)}
+
+
+@app.post("/api/checkins")
+async def create_checkin(body: SafetyCheckinIn) -> dict[str, Any]:
+    location_key = make_cache_key(body.lat, body.lon)
+    saved = add_safety_checkin(
+        location_key=location_key,
+        location_name=body.location_name,
+        person_name=body.person_name,
+        status=body.status,
+        note=body.note,
+    )
+    return {"status": "recorded", "checkin": saved}
+
+
+@app.get("/api/checkins")
+async def get_checkins(
+    lat: float = Query(..., ge=-90.0, le=90.0),
+    lon: float = Query(..., ge=-180.0, le=180.0),
+    limit: int = Query(default=20, ge=1, le=50),
+) -> dict[str, Any]:
+    location_key = make_cache_key(lat, lon)
+    return {"checkins": list_safety_checkins(location_key=location_key, limit=limit)}
 
 
 @app.post("/api/reviews")

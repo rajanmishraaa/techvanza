@@ -76,6 +76,21 @@ def init_db(db_path: str = DB_PATH) -> None:
                 hazard TEXT NOT NULL,
                 observation TEXT NOT NULL,
                 severity_hint TEXT NOT NULL,
+                verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS safety_checkins (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                location_key TEXT NOT NULL,
+                location_name TEXT NOT NULL,
+                person_name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                note TEXT DEFAULT '',
+                verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED',
                 created_at TEXT NOT NULL
             )
             """
@@ -152,6 +167,16 @@ def init_db(db_path: str = DB_PATH) -> None:
             """
         )
         conn.commit()
+        # Safe migration if community_reports existed without verification_status
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
+        }
+        if "verification_status" not in cols:
+            conn.execute(
+                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
+            )
+            conn.commit()
 
 
 def save_cached_response(
@@ -180,6 +205,16 @@ def save_cached_response(
             (cache_key, source, lat, lon, payload_json, ts),
         )
         conn.commit()
+        # Safe migration if community_reports existed without verification_status
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
+        }
+        if "verification_status" not in cols:
+            conn.execute(
+                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
+            )
+            conn.commit()
     return ts
 
 
@@ -294,8 +329,8 @@ def add_community_report(
         cur = conn.execute(
             """
             INSERT INTO community_reports
-                (location_key, location_name, reporter_name, reporter_role, hazard, observation, severity_hint, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (location_key, location_name, reporter_name, reporter_role, hazard, observation, severity_hint, verification_status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'UNVERIFIED', ?)
             """,
             (
                 location_key,
@@ -319,6 +354,7 @@ def add_community_report(
         "hazard": hazard,
         "observation": observation.strip(),
         "severity_hint": severity_hint,
+        "verification_status": "UNVERIFIED",
         "created_at": ts,
     }
 
@@ -332,6 +368,62 @@ def list_community_reports(
         rows = conn.execute(
             """
             SELECT * FROM community_reports
+            WHERE location_key = ?
+            ORDER BY id DESC LIMIT ?
+            """,
+            (location_key, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def add_safety_checkin(
+    location_key: str,
+    location_name: str,
+    person_name: str,
+    status: str,
+    note: str = "",
+    db_path: str = DB_PATH,
+) -> dict[str, Any]:
+    ts = _utc_now()
+    with _connect(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO safety_checkins
+                (location_key, location_name, person_name, status, note, verification_status, created_at)
+            VALUES (?, ?, ?, ?, ?, 'UNVERIFIED', ?)
+            """,
+            (
+                location_key,
+                location_name,
+                person_name.strip() or "Resident",
+                status,
+                note.strip(),
+                ts,
+            ),
+        )
+        conn.commit()
+        checkin_id = cur.lastrowid
+    return {
+        "id": checkin_id,
+        "location_key": location_key,
+        "location_name": location_name,
+        "person_name": person_name.strip() or "Resident",
+        "status": status,
+        "note": note.strip(),
+        "verification_status": "UNVERIFIED",
+        "created_at": ts,
+    }
+
+
+def list_safety_checkins(
+    location_key: str,
+    limit: int = 20,
+    db_path: str = DB_PATH,
+) -> list[dict[str, Any]]:
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM safety_checkins
             WHERE location_key = ?
             ORDER BY id DESC LIMIT ?
             """,
@@ -364,6 +456,16 @@ def create_agent_run(
             (run_id, location_key, location_name, lat, lon, "gemini", model_used, "running", "Pending", ts),
         )
         conn.commit()
+        # Safe migration if community_reports existed without verification_status
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
+        }
+        if "verification_status" not in cols:
+            conn.execute(
+                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
+            )
+            conn.commit()
     return run_id
 
 
@@ -390,6 +492,16 @@ def append_agent_step(
             (run_id, step_index, step_type, tool_name, in_json, out_json, note, ts),
         )
         conn.commit()
+        # Safe migration if community_reports existed without verification_status
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
+        }
+        if "verification_status" not in cols:
+            conn.execute(
+                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
+            )
+            conn.commit()
 
 
 def finalize_agent_run(
@@ -413,6 +525,16 @@ def finalize_agent_run(
             (source_mode, model_used, status, overall_level, error_message, ts, run_id),
         )
         conn.commit()
+        # Safe migration if community_reports existed without verification_status
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
+        }
+        if "verification_status" not in cols:
+            conn.execute(
+                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
+            )
+            conn.commit()
 
 
 def get_agent_trace(run_id: str, db_path: str = DB_PATH) -> list[dict[str, Any]]:
@@ -499,6 +621,16 @@ def save_action_plan(
             ),
         )
         conn.commit()
+        # Safe migration if community_reports existed without verification_status
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
+        }
+        if "verification_status" not in cols:
+            conn.execute(
+                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
+            )
+            conn.commit()
     return get_action_plan(plan_id, db_path=db_path)  # type: ignore[return-value]
 
 
@@ -614,6 +746,16 @@ def apply_coordinator_plan_decision(
             ),
         )
         conn.commit()
+        # Safe migration if community_reports existed without verification_status
+        cols = {
+            r["name"]
+            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
+        }
+        if "verification_status" not in cols:
+            conn.execute(
+                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
+            )
+            conn.commit()
     return get_action_plan(plan_id, db_path=db_path)
 
 
