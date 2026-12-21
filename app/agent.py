@@ -35,6 +35,7 @@ from app.db import (
 )
 from app.open_meteo import SourceFetchResult, fetch_all_sources, make_cache_key
 from app.risk_engine import LEVEL_ORDER, evaluate_all_risks
+from app.simulations import build_simulated_sources
 
 MAX_AGENT_TURNS = 8
 
@@ -546,7 +547,12 @@ async def _execute_tool(
 
     async def _ensure_sources() -> dict[str, SourceFetchResult]:
         if "sources" not in tool_state:
-            tool_state["sources"] = await fetch_all_sources(t_lat, t_lon)
+            sim_id = tool_state.get("simulation_scenario")
+            if sim_id:
+                _, sim_sources = build_simulated_sources(sim_id)
+                tool_state["sources"] = sim_sources
+            else:
+                tool_state["sources"] = await fetch_all_sources(t_lat, t_lon)
         return tool_state["sources"]
 
     if name == "get_weather":
@@ -752,8 +758,21 @@ async def run_agentic_plan(
     lat: float,
     lon: float,
     location_name: str,
+    simulation_scenario: str | None = None,
 ) -> dict[str, Any]:
     """Run the full agentic workflow, falling back to secondary model then template."""
+    is_simulated = bool(simulation_scenario)
+    sim_label = ""
+    tool_state: dict[str, Any] = {}
+    if simulation_scenario:
+        sc, sim_sources = build_simulated_sources(simulation_scenario)
+        lat = sc.lat
+        lon = sc.lon
+        location_name = sc.location_name
+        sim_label = sc.label
+        tool_state["simulation_scenario"] = sc.id
+        tool_state["sources"] = sim_sources
+
     cache_key = make_cache_key(lat, lon)
     run_id = create_agent_run(
         location_key=cache_key,
@@ -761,9 +780,10 @@ async def run_agentic_plan(
         lat=lat,
         lon=lon,
         model_used=GEMINI_MODEL,
+        is_simulated=is_simulated,
+        simulation_scenario=simulation_scenario or "",
     )
     step_counter = [0]
-    tool_state: dict[str, Any] = {}
 
     step_counter[0] += 1
     append_agent_step(
@@ -771,9 +791,19 @@ async def run_agentic_plan(
         step_index=step_counter[0],
         step_type="start",
         tool_name="orchestrator",
-        input_data={"location": location_name, "lat": lat, "lon": lon},
+        input_data={
+            "location": location_name,
+            "lat": lat,
+            "lon": lon,
+            "simulated": is_simulated,
+            "simulation_scenario": simulation_scenario or "",
+        },
         output_data={},
-        note=f"Starting agent run (primary={GEMINI_MODEL}, fallback={GEMINI_FALLBACK_MODEL})",
+        note=(
+            f"[SIMULATED: {sim_label}] Starting agent run (primary={GEMINI_MODEL}, fallback={GEMINI_FALLBACK_MODEL})"
+            if is_simulated
+            else f"Starting agent run (primary={GEMINI_MODEL}, fallback={GEMINI_FALLBACK_MODEL})"
+        ),
     )
 
     models_to_try = [GEMINI_MODEL]
@@ -915,10 +945,19 @@ async def run_agentic_plan(
         plan_data=plan_data,
         source_mode=source_mode,
         model_used=model_used,
+        is_simulated=is_simulated,
+        simulation_scenario=simulation_scenario or "",
     )
+
+    risk_result["simulated"] = is_simulated
+    risk_result["simulation_scenario"] = simulation_scenario or ""
+    risk_result["simulation_label"] = sim_label
 
     return {
         "plan_record": saved_plan,
         "risk": risk_result,
         "fallback_errors": errors,
+        "simulated": is_simulated,
+        "simulation_scenario": simulation_scenario or "",
+        "simulation_label": sim_label,
     }

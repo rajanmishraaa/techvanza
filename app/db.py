@@ -107,6 +107,8 @@ def init_db(db_path: str = DB_PATH) -> None:
                 model_used TEXT NOT NULL,
                 status TEXT NOT NULL,
                 overall_level TEXT NOT NULL,
+                is_simulated INTEGER NOT NULL DEFAULT 0,
+                simulation_scenario TEXT DEFAULT '',
                 error_message TEXT DEFAULT '',
                 created_at TEXT NOT NULL,
                 completed_at TEXT
@@ -146,6 +148,8 @@ def init_db(db_path: str = DB_PATH) -> None:
                 published INTEGER NOT NULL,
                 coordinator_name TEXT DEFAULT '',
                 coordinator_reason TEXT DEFAULT '',
+                is_simulated INTEGER NOT NULL DEFAULT 0,
+                simulation_scenario TEXT DEFAULT '',
                 reviewed_at TEXT,
                 created_at TEXT NOT NULL
             )
@@ -162,21 +166,25 @@ def init_db(db_path: str = DB_PATH) -> None:
                 reason TEXT NOT NULL,
                 previous_status TEXT NOT NULL,
                 new_status TEXT NOT NULL,
+                is_simulated INTEGER NOT NULL DEFAULT 0,
+                simulation_scenario TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             )
             """
         )
         conn.commit()
-        # Safe migration if community_reports existed without verification_status
-        cols = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
-        }
-        if "verification_status" not in cols:
-            conn.execute(
-                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
-            )
-            conn.commit()
+        # Safe migrations for existing SQLite databases
+        _ensure_column(conn, "community_reports", "verification_status", "TEXT NOT NULL DEFAULT 'UNVERIFIED'")
+        for tbl in ("agent_runs", "action_plans", "plan_audit_log"):
+            _ensure_column(conn, tbl, "is_simulated", "INTEGER NOT NULL DEFAULT 0")
+            _ensure_column(conn, tbl, "simulation_scenario", "TEXT DEFAULT ''")
+        conn.commit()
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl_type: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}")
 
 
 def save_cached_response(
@@ -205,16 +213,6 @@ def save_cached_response(
             (cache_key, source, lat, lon, payload_json, ts),
         )
         conn.commit()
-        # Safe migration if community_reports existed without verification_status
-        cols = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
-        }
-        if "verification_status" not in cols:
-            conn.execute(
-                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
-            )
-            conn.commit()
     return ts
 
 
@@ -442,6 +440,8 @@ def create_agent_run(
     lat: float,
     lon: float,
     model_used: str,
+    is_simulated: bool = False,
+    simulation_scenario: str = "",
     db_path: str = DB_PATH,
 ) -> str:
     run_id = uuid.uuid4().hex[:12]
@@ -450,22 +450,25 @@ def create_agent_run(
         conn.execute(
             """
             INSERT INTO agent_runs
-                (run_id, location_key, location_name, lat, lon, source_mode, model_used, status, overall_level, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (run_id, location_key, location_name, lat, lon, source_mode, model_used, status, overall_level, is_simulated, simulation_scenario, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (run_id, location_key, location_name, lat, lon, "gemini", model_used, "running", "Pending", ts),
+            (
+                run_id,
+                location_key,
+                location_name,
+                lat,
+                lon,
+                "gemini",
+                model_used,
+                "running",
+                "Pending",
+                1 if is_simulated else 0,
+                simulation_scenario,
+                ts,
+            ),
         )
         conn.commit()
-        # Safe migration if community_reports existed without verification_status
-        cols = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
-        }
-        if "verification_status" not in cols:
-            conn.execute(
-                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
-            )
-            conn.commit()
     return run_id
 
 
@@ -492,16 +495,6 @@ def append_agent_step(
             (run_id, step_index, step_type, tool_name, in_json, out_json, note, ts),
         )
         conn.commit()
-        # Safe migration if community_reports existed without verification_status
-        cols = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
-        }
-        if "verification_status" not in cols:
-            conn.execute(
-                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
-            )
-            conn.commit()
 
 
 def finalize_agent_run(
@@ -525,16 +518,6 @@ def finalize_agent_run(
             (source_mode, model_used, status, overall_level, error_message, ts, run_id),
         )
         conn.commit()
-        # Safe migration if community_reports existed without verification_status
-        cols = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
-        }
-        if "verification_status" not in cols:
-            conn.execute(
-                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
-            )
-            conn.commit()
 
 
 def get_agent_trace(run_id: str, db_path: str = DB_PATH) -> list[dict[str, Any]]:
@@ -563,19 +546,23 @@ def save_action_plan(
     plan_data: dict[str, Any],
     source_mode: str,
     model_used: str,
+    is_simulated: bool = False,
+    simulation_scenario: str = "",
     db_path: str = DB_PATH,
 ) -> dict[str, Any]:
     """Save generated plan; Warning and Severe plans MUST start PENDING and unpublished."""
     plan_id = f"plan_{uuid.uuid4().hex[:10]}"
     ts = _utc_now()
+    sim_flag = 1 if is_simulated else 0
     requires_gate = overall_level in ("Warning", "Severe")
     status = "PENDING" if requires_gate else "PUBLISHED"
     published = 0 if requires_gate else 1
     audit_action = "CREATED_PENDING" if requires_gate else "AUTO_PUBLISHED"
+    prefix = f"[SIMULATED:{simulation_scenario}] " if is_simulated else ""
     audit_reason = (
-        f"Deterministic rule engine set {overall_level}; held PENDING for coordinator sign-off."
+        f"{prefix}Deterministic rule engine set {overall_level}; held PENDING for coordinator sign-off."
         if requires_gate
-        else f"Deterministic rule engine set {overall_level}; routine advisory published."
+        else f"{prefix}Deterministic rule engine set {overall_level}; routine advisory published."
     )
 
     with _connect(db_path) as conn:
@@ -583,8 +570,9 @@ def save_action_plan(
             """
             INSERT INTO action_plans
                 (plan_id, run_id, location_key, location_name, lat, lon, overall_level,
-                 hazard_levels_json, plan_json, source_mode, model_used, status, published, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 hazard_levels_json, plan_json, source_mode, model_used, status, published,
+                 is_simulated, simulation_scenario, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 plan_id,
@@ -600,14 +588,17 @@ def save_action_plan(
                 model_used,
                 status,
                 published,
+                sim_flag,
+                simulation_scenario,
                 ts,
             ),
         )
         conn.execute(
             """
             INSERT INTO plan_audit_log
-                (plan_id, location_key, action, coordinator_name, reason, previous_status, new_status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (plan_id, location_key, action, coordinator_name, reason, previous_status, new_status,
+                 is_simulated, simulation_scenario, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 plan_id,
@@ -617,20 +608,12 @@ def save_action_plan(
                 audit_reason,
                 "NEW",
                 status,
+                sim_flag,
+                simulation_scenario,
                 ts,
             ),
         )
         conn.commit()
-        # Safe migration if community_reports existed without verification_status
-        cols = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
-        }
-        if "verification_status" not in cols:
-            conn.execute(
-                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
-            )
-            conn.commit()
     return get_action_plan(plan_id, db_path=db_path)  # type: ignore[return-value]
 
 
@@ -639,6 +622,7 @@ def _hydrate_plan_row(row: sqlite3.Row, db_path: str = DB_PATH) -> dict[str, Any
     item["hazard_levels"] = json.loads(item.pop("hazard_levels_json") or "{}")
     item["plan"] = json.loads(item.pop("plan_json") or "{}")
     item["published"] = bool(item["published"])
+    item["is_simulated"] = bool(item.get("is_simulated", 0))
     item["trace"] = get_agent_trace(item["run_id"], db_path=db_path)
     return item
 
@@ -652,25 +636,37 @@ def get_action_plan(plan_id: str, db_path: str = DB_PATH) -> dict[str, Any] | No
     if row is None:
         return None
     hydrated = _hydrate_plan_row(row, db_path=db_path)
-    hydrated["audit_log"] = list_plan_audit_log(plan_id=plan_id, db_path=db_path)
+    hydrated["audit_log"] = list_plan_audit_log(
+        plan_id=plan_id,
+        is_simulated=hydrated["is_simulated"],
+        db_path=db_path,
+    )
     return hydrated
 
 
 def list_action_plans(
     location_key: str | None = None,
     limit: int = 10,
+    is_simulated: bool = False,
+    simulation_scenario: str | None = None,
     db_path: str = DB_PATH,
 ) -> list[dict[str, Any]]:
+    sim_flag = 1 if is_simulated else 0
     with _connect(db_path) as conn:
-        if location_key:
+        if is_simulated and simulation_scenario:
             rows = conn.execute(
-                "SELECT * FROM action_plans WHERE location_key = ? ORDER BY created_at DESC LIMIT ?",
-                (location_key, limit),
+                "SELECT * FROM action_plans WHERE is_simulated = 1 AND simulation_scenario = ? ORDER BY created_at DESC LIMIT ?",
+                (simulation_scenario, limit),
+            ).fetchall()
+        elif location_key:
+            rows = conn.execute(
+                "SELECT * FROM action_plans WHERE location_key = ? AND is_simulated = ? ORDER BY created_at DESC LIMIT ?",
+                (location_key, sim_flag, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM action_plans ORDER BY created_at DESC LIMIT ?",
-                (limit,),
+                "SELECT * FROM action_plans WHERE is_simulated = ? ORDER BY created_at DESC LIMIT ?",
+                (sim_flag, limit),
             ).fetchall()
     return [_hydrate_plan_row(r, db_path=db_path) for r in rows]
 
@@ -691,6 +687,8 @@ def apply_coordinator_plan_decision(
     ts = _utc_now()
     prev_status = existing["status"]
     plan_to_save = existing["plan"]
+    sim_flag = 1 if existing.get("is_simulated") else 0
+    sim_scenario = existing.get("simulation_scenario", "")
 
     if decision == "approve":
         new_status = "APPROVED"
@@ -701,7 +699,6 @@ def apply_coordinator_plan_decision(
         published = 1
         audit_action = "EDITED_APPROVED"
         if edited_plan:
-            # Merge editable fields while keeping deterministic metadata intact
             plan_to_save = {**plan_to_save, **edited_plan}
     elif decision == "reject":
         new_status = "REJECTED"
@@ -731,8 +728,9 @@ def apply_coordinator_plan_decision(
         conn.execute(
             """
             INSERT INTO plan_audit_log
-                (plan_id, location_key, action, coordinator_name, reason, previous_status, new_status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (plan_id, location_key, action, coordinator_name, reason, previous_status, new_status,
+                 is_simulated, simulation_scenario, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 plan_id,
@@ -742,20 +740,12 @@ def apply_coordinator_plan_decision(
                 reason.strip(),
                 prev_status,
                 new_status,
+                sim_flag,
+                sim_scenario,
                 ts,
             ),
         )
         conn.commit()
-        # Safe migration if community_reports existed without verification_status
-        cols = {
-            r["name"]
-            for r in conn.execute("PRAGMA table_info(community_reports)").fetchall()
-        }
-        if "verification_status" not in cols:
-            conn.execute(
-                "ALTER TABLE community_reports ADD COLUMN verification_status TEXT NOT NULL DEFAULT 'UNVERIFIED'"
-            )
-            conn.commit()
     return get_action_plan(plan_id, db_path=db_path)
 
 
@@ -763,22 +753,30 @@ def list_plan_audit_log(
     plan_id: str | None = None,
     location_key: str | None = None,
     limit: int = 30,
+    is_simulated: bool = False,
+    simulation_scenario: str | None = None,
     db_path: str = DB_PATH,
 ) -> list[dict[str, Any]]:
+    sim_flag = 1 if is_simulated else 0
     with _connect(db_path) as conn:
         if plan_id:
             rows = conn.execute(
                 "SELECT * FROM plan_audit_log WHERE plan_id = ? ORDER BY id DESC LIMIT ?",
                 (plan_id, limit),
             ).fetchall()
+        elif is_simulated and simulation_scenario:
+            rows = conn.execute(
+                "SELECT * FROM plan_audit_log WHERE is_simulated = 1 AND simulation_scenario = ? ORDER BY id DESC LIMIT ?",
+                (simulation_scenario, limit),
+            ).fetchall()
         elif location_key:
             rows = conn.execute(
-                "SELECT * FROM plan_audit_log WHERE location_key = ? ORDER BY id DESC LIMIT ?",
-                (location_key, limit),
+                "SELECT * FROM plan_audit_log WHERE location_key = ? AND is_simulated = ? ORDER BY id DESC LIMIT ?",
+                (location_key, sim_flag, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM plan_audit_log ORDER BY id DESC LIMIT ?",
-                (limit,),
+                "SELECT * FROM plan_audit_log WHERE is_simulated = ? ORDER BY id DESC LIMIT ?",
+                (sim_flag, limit),
             ).fetchall()
     return [dict(row) for row in rows]

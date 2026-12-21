@@ -147,9 +147,15 @@ const state = {
   coordSession: { unlocked: false, name: "", pin: "" },
   map: null,
   mapMarker: null,
+  simMode: false,
+  simScenario: "delhi_heatwave",
 };
 
 const els = {
+  simBanner: document.getElementById("simBanner"),
+  simBannerDesc: document.getElementById("simBannerDesc"),
+  simToggle: document.getElementById("simToggle"),
+  simScenarioSelect: document.getElementById("simScenarioSelect"),
   offlineBanner: document.getElementById("offlineBanner"),
   offlineStatusText: document.getElementById("offlineStatusText"),
   queueBanner: document.getElementById("queueBanner"),
@@ -327,10 +333,14 @@ function updateMap(data) {
     state.map.setView([lat, lon], 11);
   }
 
+  const simLine = data.simulated
+    ? `<strong style="color:#b91c1c;">SIMULATED DATA (${esc(data.simulation_label)})</strong><br/>`
+    : "";
   const popupHtml = `
+    ${simLine}
     <strong>${esc(name)}</strong><br/>
     Overall: <strong>${esc(data.overall_level)}</strong><br/>
-    Source: Open-Meteo<br/>
+    Source: ${data.simulated ? "SIMULATED DATA" : "Open-Meteo"}<br/>
     Updated: ${esc(fmtTime(state.lastUpdatedIso))}
   `;
   if (state.mapMarker) {
@@ -385,6 +395,7 @@ function renderResidentView(data) {
     const icon = LEVEL_ICONS[h.level] || "•";
     const title = dict.hazards[key] || h.title;
     const staleTag = h.stale ? ' <span class="stale-badge">STALE</span>' : "";
+    const simTag = data.simulated ? ' <span class="sim-pill">SIMULATED DATA</span>' : "";
     card.innerHTML = `
       <div class="risk-card-top">
         <div class="risk-title-wrap">
@@ -395,6 +406,7 @@ function renderResidentView(data) {
       </div>
       <div class="risk-numbers">${esc(h.trigger_summary)}</div>
       <div class="risk-source-line">
+        ${simTag}
         <strong>Source:</strong> ${esc(h.data_source)}${staleTag}<br/>
         <strong>Last updated:</strong> ${esc(fmtTime(h.fetched_at || state.lastUpdatedIso))}
       </div>
@@ -425,7 +437,7 @@ function renderResidentView(data) {
         return `
           <div class="approved-item">
             <div class="plan-top">
-              <strong>${esc(rec.overall_level)} Alert — ${esc(rec.location_name)}</strong>
+              <strong>${rec.is_simulated ? '<span class="sim-pill">SIMULATED DATA</span> ' : ""}${esc(rec.overall_level)} Alert — ${esc(rec.location_name)}</strong>
               <span class="badge badge-${esc(rec.status)}">APPROVED by ${esc(rec.coordinator_name || "Coordinator")}</span>
             </div>
             <div>${esc(summary)}</div>
@@ -471,6 +483,7 @@ function renderCoordinatorView(data) {
           <div class="plan-box ${rec.status === "PENDING" ? "is-pending" : ""}" data-plan-id="${esc(rec.plan_id)}">
             <div class="plan-top">
               <div>
+                ${rec.is_simulated ? '<span class="sim-pill">SIMULATED DATA</span> ' : ""}
                 <strong>${esc(rec.location_name)}</strong> • Rule Level: <strong>${esc(rec.overall_level)}</strong>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -649,6 +662,12 @@ async function handlePlanDecision(planId, action) {
 
 function renderAll(data) {
   state.riskPayload = data;
+  if (data.simulated) {
+    els.simBanner.classList.remove("hidden");
+    els.simBannerDesc.textContent = `Scenario: ${data.simulation_label} (${data.location.name}) — Synthetic telemetry fed through deterministic risk engine & agent. Stored separately from live alerts.`;
+  } else {
+    els.simBanner.classList.add("hidden");
+  }
   const sources = Object.values(data.sources || {});
   const availableSources = sources.filter((s) => s.available && s.fetched_at);
   const latestTs = availableSources.length
@@ -656,7 +675,9 @@ function renderAll(data) {
     : state.lastUpdatedIso;
   state.lastUpdatedIso = latestTs || new Date().toISOString();
 
-  els.globalSourceMeta.textContent = `Sources: Open-Meteo (Forecast, AQ, Flood) • ${data.location.name}`;
+  els.globalSourceMeta.textContent = data.simulated
+    ? `SIMULATED DATA (${data.simulation_label}) • ${data.location.name}`
+    : `Sources: Open-Meteo (Forecast, AQ, Flood) • ${data.location.name}`;
   els.globalUpdatedMeta.textContent = `Last updated: ${fmtTime(state.lastUpdatedIso)}`;
   if (data.any_stale) {
     els.globalStaleBadge.classList.remove("hidden");
@@ -675,6 +696,9 @@ async function loadRisk(loc) {
 
   const params = new URLSearchParams({ lat: String(loc.lat), lon: String(loc.lon) });
   if (loc.name) params.set("name", loc.name);
+  if (state.simMode && state.simScenario) {
+    params.set("simulation_scenario", state.simScenario);
+  }
 
   try {
     const res = await fetch(`/api/risk?${params.toString()}`);
@@ -682,14 +706,16 @@ async function loadRisk(loc) {
     const data = await res.json();
     const savedAt = new Date().toISOString();
     state.lastUpdatedIso = savedAt;
-    localStorage.setItem(
-      STORAGE_KEYS.LAST_RISK,
-      JSON.stringify({ savedAt, data })
-    );
-    localStorage.setItem(
-      STORAGE_KEYS.APPROVED_ALERTS,
-      JSON.stringify({ savedAt, approved: data.approved_plans || [] })
-    );
+    if (!data.simulated) {
+      localStorage.setItem(
+        STORAGE_KEYS.LAST_RISK,
+        JSON.stringify({ savedAt, data })
+      );
+      localStorage.setItem(
+        STORAGE_KEYS.APPROVED_ALERTS,
+        JSON.stringify({ savedAt, approved: data.approved_plans || [] })
+      );
+    }
     updateOfflineBanner(!navigator.onLine, savedAt);
     renderAll(data);
   } catch (err) {
@@ -918,6 +944,7 @@ function init() {
           lat: state.activeLocation.lat,
           lon: state.activeLocation.lon,
           name: state.activeLocation.name,
+          simulation_scenario: state.simMode ? state.simScenario : null,
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -929,6 +956,20 @@ function init() {
       els.agentLoading.classList.add("hidden");
       els.runAgentBtn.disabled = false;
     }
+  });
+
+  els.simToggle.addEventListener("change", () => {
+    state.simMode = els.simToggle.checked;
+    els.simScenarioSelect.disabled = !state.simMode;
+    if (state.simMode) {
+      state.simScenario = els.simScenarioSelect.value;
+    }
+    if (state.activeLocation) loadRisk(state.activeLocation);
+  });
+
+  els.simScenarioSelect.addEventListener("change", () => {
+    state.simScenario = els.simScenarioSelect.value;
+    if (state.simMode && state.activeLocation) loadRisk(state.activeLocation);
   });
 
   // Boot: load locations (falls back to cached locations via SW or last risk)

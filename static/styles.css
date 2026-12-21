@@ -653,6 +653,78 @@ body {
 
 .error-inline { color: #b91c1c; font-weight: 700; font-size: 0.85rem; }
 
+.sim-banner {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #7c2d12,
+    #7c2d12 14px,
+    #9a3412 14px,
+    #9a3412 28px
+  );
+  color: #ffffff;
+  border: 3px solid #fbbf24;
+  text-align: center;
+}
+
+.sim-banner-title {
+  font-size: 1.15rem;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+}
+
+.sim-banner-sub {
+  font-size: 0.84rem;
+  margin-top: 3px;
+  color: #fef3c7;
+}
+
+.sim-bar {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.sim-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  padding: 7px 12px;
+  border-radius: 9px;
+}
+
+.sim-select {
+  flex: 1 1 220px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.sim-pill {
+  background: #9a3412;
+  color: #fef3c7;
+  border: 1px solid #fbbf24;
+  font-size: 0.72rem;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 6px;
+  text-transform: uppercase;
+}
+
 .footer {
   padding: 20px 12px 32px;
   text-align: center;

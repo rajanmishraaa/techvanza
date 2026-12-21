@@ -26,6 +26,12 @@
   </header>
 
   <main class="container">
+    <!-- Large SIMULATED DATA Banner (shown everywhere when Simulation Mode is ON) -->
+    <section id="simBanner" class="sim-banner hidden" role="alert">
+      <div class="sim-banner-title">⚠ SIMULATED DATA — TRAINING / DEMO SCENARIO</div>
+      <div id="simBannerDesc" class="sim-banner-sub">Synthetic values fed through risk engine &amp; agent. Stored separately from live alerts.</div>
+    </section>
+
     <!-- Offline & Queue Status Banners -->
     <section id="offlineBanner" class="offline-banner hidden" role="status">
       <strong>Offline Mode:</strong> <span id="offlineStatusText">Offline, last updated —</span>
@@ -52,6 +58,19 @@
       </div>
 
       <div id="locationPills" class="location-pills" aria-label="Quick city pills"></div>
+
+      <div class="sim-bar">
+        <label class="sim-toggle-label">
+          <input type="checkbox" id="simToggle" />
+          <span>Simulation Mode</span>
+        </label>
+        <select id="simScenarioSelect" class="sim-select" disabled>
+          <option value="delhi_heatwave">Delhi Heatwave</option>
+          <option value="delhi_smog">Delhi Severe Smog</option>
+          <option value="north_mh_drought">North Maharashtra Drought</option>
+          <option value="flash_flood">Flash Flood (Virar)</option>
+        </select>
+      </div>
 
       <div class="meta-strip">
         <span id="globalSourceMeta">Source: —</span>

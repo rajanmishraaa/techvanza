@@ -33,6 +33,7 @@ from app.db import (
 )
 from app.open_meteo import fetch_all_sources, make_cache_key
 from app.risk_engine import evaluate_all_risks
+from app.simulations import build_simulated_sources, list_simulation_scenarios
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -104,6 +105,7 @@ class AgentPlanRequest(BaseModel):
     lat: float = Field(..., ge=-90.0, le=90.0)
     lon: float = Field(..., ge=-180.0, le=180.0)
     name: str | None = Field(default=None, max_length=120)
+    simulation_scenario: str | None = Field(default=None, max_length=64)
 
 
 class PlanDecisionIn(BaseModel):
@@ -177,14 +179,33 @@ async def get_locations() -> dict[str, object]:
     }
 
 
+@app.get("/api/simulations")
+async def get_simulations() -> dict[str, Any]:
+    return {"scenarios": list_simulation_scenarios()}
+
+
 @app.get("/api/risk")
 async def get_risk(
     lat: float = Query(..., ge=-90.0, le=90.0, description="Latitude in decimal degrees"),
     lon: float = Query(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees"),
     name: str | None = Query(default=None, description="Optional display name for location"),
+    simulation_scenario: str | None = Query(default=None, description="Optional simulation scenario ID"),
 ) -> dict[str, object]:
-    sources = await fetch_all_sources(lat=lat, lon=lon)
-    resolved_name = name or _match_preset_name(lat, lon)
+    is_simulated = bool(simulation_scenario)
+    sim_label = ""
+    if simulation_scenario:
+        try:
+            sc, sources = build_simulated_sources(simulation_scenario)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        lat = sc.lat
+        lon = sc.lon
+        resolved_name = sc.location_name
+        sim_label = sc.label
+    else:
+        sources = await fetch_all_sources(lat=lat, lon=lon)
+        resolved_name = name or _match_preset_name(lat, lon)
+
     result = evaluate_all_risks(
         lat=lat,
         lon=lon,
@@ -192,10 +213,18 @@ async def get_risk(
         location_name=resolved_name,
     )
     location_key = make_cache_key(lat, lon)
-    all_plans = list_action_plans(location_key=location_key, limit=10)
+    all_plans = list_action_plans(
+        location_key=location_key,
+        limit=10,
+        is_simulated=is_simulated,
+        simulation_scenario=simulation_scenario,
+    )
     approved_plans = [
         p for p in all_plans if p["status"] in ("APPROVED", "EDITED_APPROVED") and p["published"]
     ]
+    result["simulated"] = is_simulated
+    result["simulation_scenario"] = simulation_scenario or ""
+    result["simulation_label"] = sim_label
     result["recent_coordinator_reviews"] = list_coordinator_reviews(
         location_key=location_key, limit=10
     )
@@ -203,7 +232,12 @@ async def get_risk(
     result["approved_plans"] = approved_plans
     result["community_reports"] = list_community_reports(location_key=location_key, limit=15)
     result["safety_checkins"] = list_safety_checkins(location_key=location_key, limit=15)
-    result["audit_log"] = list_plan_audit_log(location_key=location_key, limit=15)
+    result["audit_log"] = list_plan_audit_log(
+        location_key=location_key,
+        limit=15,
+        is_simulated=is_simulated,
+        simulation_scenario=simulation_scenario,
+    )
     return result
 
 
@@ -214,11 +248,15 @@ async def generate_agent_plan(body: AgentPlanRequest) -> dict[str, Any]:
         or _match_preset_name(body.lat, body.lon)
         or f"Custom ({body.lat:.4f}, {body.lon:.4f})"
     )
-    outcome = await run_agentic_plan(
-        lat=body.lat,
-        lon=body.lon,
-        location_name=resolved_name,
-    )
+    try:
+        outcome = await run_agentic_plan(
+            lat=body.lat,
+            lon=body.lon,
+            location_name=resolved_name,
+            simulation_scenario=body.simulation_scenario,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return outcome
 
 
@@ -227,13 +265,20 @@ async def get_approved_plans(
     lat: float | None = Query(default=None, ge=-90.0, le=90.0),
     lon: float | None = Query(default=None, ge=-180.0, le=180.0),
     limit: int = Query(default=10, ge=1, le=50),
+    simulation_scenario: str | None = Query(default=None),
 ) -> dict[str, Any]:
     location_key = make_cache_key(lat, lon) if lat is not None and lon is not None else None
-    plans = list_action_plans(location_key=location_key, limit=limit)
+    is_sim = bool(simulation_scenario)
+    plans = list_action_plans(
+        location_key=location_key,
+        limit=limit,
+        is_simulated=is_sim,
+        simulation_scenario=simulation_scenario,
+    )
     approved = [
         p for p in plans if p["status"] in ("APPROVED", "EDITED_APPROVED") and p["published"]
     ]
-    return {"plans": approved}
+    return {"plans": approved, "simulated": is_sim}
 
 
 @app.get("/api/plans")
@@ -241,9 +286,19 @@ async def get_plans(
     lat: float | None = Query(default=None, ge=-90.0, le=90.0),
     lon: float | None = Query(default=None, ge=-180.0, le=180.0),
     limit: int = Query(default=10, ge=1, le=50),
+    simulation_scenario: str | None = Query(default=None),
 ) -> dict[str, Any]:
     location_key = make_cache_key(lat, lon) if lat is not None and lon is not None else None
-    return {"plans": list_action_plans(location_key=location_key, limit=limit)}
+    is_sim = bool(simulation_scenario)
+    return {
+        "plans": list_action_plans(
+            location_key=location_key,
+            limit=limit,
+            is_simulated=is_sim,
+            simulation_scenario=simulation_scenario,
+        ),
+        "simulated": is_sim,
+    }
 
 
 @app.get("/api/plans/{plan_id}")
@@ -295,9 +350,19 @@ async def get_audit_log(
     lat: float | None = Query(default=None, ge=-90.0, le=90.0),
     lon: float | None = Query(default=None, ge=-180.0, le=180.0),
     limit: int = Query(default=25, ge=1, le=100),
+    simulation_scenario: str | None = Query(default=None),
 ) -> dict[str, Any]:
     location_key = make_cache_key(lat, lon) if lat is not None and lon is not None else None
-    return {"audit_log": list_plan_audit_log(location_key=location_key, limit=limit)}
+    is_sim = bool(simulation_scenario)
+    return {
+        "audit_log": list_plan_audit_log(
+            location_key=location_key,
+            limit=limit,
+            is_simulated=is_sim,
+            simulation_scenario=simulation_scenario,
+        ),
+        "simulated": is_sim,
+    }
 
 
 @app.post("/api/reports")
