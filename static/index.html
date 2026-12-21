@@ -3,19 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SurakshaSetu — District Disaster &amp; Risk Advisory</title>
+  <title>SurakshaSetu — District Weather &amp; Risk Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body>
+<body data-scene="normal">
+  <canvas id="weatherSceneCanvas" class="weather-canvas" aria-hidden="true"></canvas>
+
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <h1>SurakshaSetu</h1>
-        <p class="subtitle">District Risk &amp; Community Advisory Portal</p>
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 3l7 4v5c0 4.5-3 8.2-7 9.5-4-1.3-7-5-7-9.5V7l7-4z"/>
+          </svg>
+        </div>
+        <div>
+          <h1>SurakshaSetu</h1>
+          <p class="subtitle">District Weather, Risk &amp; Community Safety</p>
+        </div>
       </div>
 
       <nav class="view-tabs" aria-label="Primary views">
@@ -25,14 +34,14 @@
     </div>
   </header>
 
-  <main class="container">
-    <!-- Solid SIMULATED DATA Banner (no stripes) -->
+  <main class="container app-main">
+    <!-- Clear Solid SIMULATED DATA Banner -->
     <section id="simBanner" class="sim-banner hidden" role="alert">
       <div class="sim-banner-title">SIMULATED DATA — TRAINING / DEMO SCENARIO</div>
       <div id="simBannerDesc" class="sim-banner-sub">Synthetic values routed through the risk engine. Stored separately from live alerts.</div>
     </section>
 
-    <!-- Offline & Queue Status Banners -->
+    <!-- Offline & Queue Banners -->
     <section id="offlineBanner" class="offline-banner hidden" role="status">
       <strong>Offline:</strong> <span id="offlineStatusText">Offline, last updated —</span>
     </section>
@@ -44,7 +53,7 @@
 
     <section id="errorBanner" class="error-banner hidden" role="alert"></section>
 
-    <!-- Shared Location Picker Bar -->
+    <!-- Location & Simulation Controls -->
     <section class="card location-bar">
       <div class="location-bar-top">
         <div class="picker-wrap">
@@ -55,22 +64,21 @@
           <button type="button" id="useMyLocationBtn" class="btn-secondary">Use My Location</button>
           <button type="button" id="refreshBtn" class="btn-secondary">Refresh</button>
         </div>
+        <div class="sim-bar">
+          <label class="sim-toggle-label">
+            <input type="checkbox" id="simToggle" />
+            <span>Simulation Mode</span>
+          </label>
+          <select id="simScenarioSelect" class="sim-select" disabled>
+            <option value="delhi_heatwave">Delhi Heatwave</option>
+            <option value="delhi_smog">Delhi Severe Smog</option>
+            <option value="north_mh_drought">North Maharashtra Drought</option>
+            <option value="flash_flood">Flash Flood (Virar)</option>
+          </select>
+        </div>
       </div>
 
       <div id="locationPills" class="location-pills" aria-label="Quick city list"></div>
-
-      <div class="sim-bar">
-        <label class="sim-toggle-label">
-          <input type="checkbox" id="simToggle" />
-          <span>Simulation Mode</span>
-        </label>
-        <select id="simScenarioSelect" class="sim-select" disabled>
-          <option value="delhi_heatwave">Delhi Heatwave</option>
-          <option value="delhi_smog">Delhi Severe Smog</option>
-          <option value="north_mh_drought">North Maharashtra Drought</option>
-          <option value="flash_flood">Flash Flood (Virar)</option>
-        </select>
-      </div>
 
       <div class="meta-strip">
         <span id="globalSourceMeta">Source: —</span>
@@ -81,57 +89,88 @@
 
     <!-- ===================== RESIDENT VIEW ===================== -->
     <section id="residentView">
-      <!-- Emergency 112 + Quick Safety Check-in -->
-      <section class="card emergency-strip">
-        <a href="tel:112" class="btn-emergency">Emergency: Call 112</a>
-        <div class="checkin-group">
-          <input type="text" id="checkinName" class="checkin-input" placeholder="Your name (optional)" />
-          <button type="button" id="btnImSafe" class="btn-safe">I'm Safe</button>
-          <button type="button" id="btnNeedHelp" class="btn-help">Need Help</button>
+      <!-- Hero Summary Card (Location, Overall Risk, Temp, AQI, Quick Actions) -->
+      <section class="card hero-card">
+        <div class="hero-top">
+          <div class="hero-location-col">
+            <div class="hero-kicker">Current Conditions</div>
+            <div class="hero-title-row">
+              <h2 id="heroLocationName">—</h2>
+              <span id="heroOverallBadge" class="hero-level-badge level-Normal">Normal</span>
+            </div>
+            <p id="heroSubMeta" class="hero-sub">Loading latest telemetry...</p>
+          </div>
+
+          <div class="hero-metrics-col">
+            <div class="hero-metric">
+              <span class="hero-metric-label">Temperature</span>
+              <span class="hero-metric-value" id="heroTempValue">--</span>
+            </div>
+            <div class="hero-metric">
+              <span class="hero-metric-label">CPCB AQI (Est.)</span>
+              <span class="hero-metric-value" id="heroAqiValue">--</span>
+            </div>
+            <div class="hero-metric">
+              <span class="hero-metric-label">24h Rain</span>
+              <span class="hero-metric-value" id="heroRainValue">--</span>
+            </div>
+          </div>
         </div>
+
+        <div class="hero-toolbar">
+          <div class="emergency-strip">
+            <a href="tel:112" class="btn-emergency">Emergency: Call 112</a>
+            <div class="checkin-group">
+              <input type="text" id="checkinName" class="checkin-input" placeholder="Your name (optional)" />
+              <button type="button" id="btnImSafe" class="btn-safe">I'm Safe</button>
+              <button type="button" id="btnNeedHelp" class="btn-help">Need Help</button>
+            </div>
+          </div>
+
+          <div class="lang-bar">
+            <div class="lang-switch" role="group" aria-label="Select language">
+              <button type="button" class="lang-btn active" data-lang="en">English</button>
+              <button type="button" class="lang-btn" data-lang="hi">हिंदी</button>
+              <button type="button" class="lang-btn" data-lang="mr">मराठी</button>
+            </div>
+            <button type="button" id="readAloudBtn" class="btn-primary">Read Aloud</button>
+          </div>
+        </div>
+        <div id="checkinFeedback" class="feedback-line hidden"></div>
       </section>
-      <div id="checkinFeedback" class="feedback-line hidden"></div>
 
-      <!-- Language Toggle + Read Aloud -->
-      <section class="card lang-bar">
-        <div class="lang-switch" role="group" aria-label="Select language">
-          <button type="button" class="lang-btn active" data-lang="en">English</button>
-          <button type="button" class="lang-btn" data-lang="hi">हिंदी</button>
-          <button type="button" class="lang-btn" data-lang="mr">मराठी</button>
-        </div>
-        <button type="button" id="readAloudBtn" class="btn-primary">Read Aloud</button>
-      </section>
+      <!-- Four Risk Cards in a Row on Desktop -->
+      <section id="hazardsGrid" class="hazards-grid" aria-live="polite"></section>
 
-      <!-- Four Risk Cards (Compact List with Thick Coloured Left Border, Icon + Word) -->
-      <section id="hazardsGrid" class="hazards-list" aria-live="polite"></section>
+      <!-- Large Map beside What To Do Now & Approved Alerts -->
+      <section class="resident-split">
+        <section class="card map-card">
+          <div class="card-head">
+            <h2 id="mapHeading">Risk Map</h2>
+            <span id="mapMeta" class="meta-tag">OpenStreetMap • —</span>
+          </div>
+          <div id="riskMap" class="risk-map"></div>
+        </section>
 
-      <!-- What To Do Now (3 Short Steps) -->
-      <section class="card steps-card">
-        <div class="card-head">
-          <h2 id="stepsHeading">What to do now (3 short steps)</h2>
-          <span id="stepsMeta" class="meta-tag">—</span>
-        </div>
-        <ol id="threeStepsList" class="three-steps"></ol>
-      </section>
+        <div class="resident-side-stack">
+          <section class="card steps-card">
+            <div class="card-head">
+              <h2 id="stepsHeading">What to do now (3 short steps)</h2>
+              <span id="stepsMeta" class="meta-tag">—</span>
+            </div>
+            <ol id="threeStepsList" class="three-steps"></ol>
+          </section>
 
-      <!-- Approved Alerts Only -->
-      <section class="card approved-card">
-        <div class="card-head">
-          <h2 id="approvedHeading">Approved Alerts</h2>
-          <span class="meta-tag">Approved notices only</span>
+          <section class="card approved-card">
+            <div class="card-head">
+              <h2 id="approvedHeading">Approved Alerts</h2>
+              <span class="meta-tag">Approved notices only</span>
+            </div>
+            <div id="approvedAlertsContainer">
+              <p class="muted">No coordinator-approved alerts for this location.</p>
+            </div>
+          </section>
         </div>
-        <div id="approvedAlertsContainer">
-          <p class="muted">No coordinator-approved alerts for this location.</p>
-        </div>
-      </section>
-
-      <!-- Leaflet + OpenStreetMap Map -->
-      <section class="card map-card">
-        <div class="card-head">
-          <h2 id="mapHeading">Risk Map</h2>
-          <span id="mapMeta" class="meta-tag">OpenStreetMap • —</span>
-        </div>
-        <div id="riskMap" class="risk-map"></div>
       </section>
 
       <!-- Resident Ground Report Form -->
@@ -156,11 +195,11 @@
               <span data-i18n="yourName">Your Name</span>
               <input type="text" id="repName" required placeholder="e.g., Asha More" />
             </label>
+            <label class="grow-2">
+              <span data-i18n="details">What are you seeing?</span>
+              <input type="text" id="repObservation" required placeholder="e.g., Knee-deep water near railway subway" />
+            </label>
           </div>
-          <label>
-            <span data-i18n="details">What are you seeing?</span>
-            <input type="text" id="repObservation" required placeholder="e.g., Knee-deep water near railway subway" />
-          </label>
           <div class="form-actions">
             <button type="submit" class="btn-primary">Submit Report</button>
             <span id="reportFeedback" class="muted"></span>
@@ -171,7 +210,6 @@
 
     <!-- ===================== COORDINATOR VIEW (PIN) ===================== -->
     <section id="coordinatorView" class="hidden">
-      <!-- PIN Lock Screen -->
       <section id="coordLockBox" class="card lock-card">
         <h2>Coordinator Sign-In (PIN Required)</h2>
         <p class="muted">Enter your coordinator name and PIN to review pending advisories, activity logs, and unverified reports.</p>
@@ -193,7 +231,6 @@
         </form>
       </section>
 
-      <!-- Unlocked Coordinator Console -->
       <section id="coordConsole" class="hidden">
         <section class="card coord-toolbar">
           <div>
@@ -210,27 +247,26 @@
           Preparing draft action plan from weather, air quality, flood, and community report records...
         </div>
 
-        <!-- Pending Plans (with evidence, confidence, Approve/Edit/Reject, Copy SMS, WhatsApp) -->
-        <section class="card">
-          <div class="card-head">
-            <h2>Pending &amp; Recent Action Plans</h2>
-            <span class="meta-tag">Risk levels set by rules</span>
-          </div>
-          <div id="pendingPlansList" class="stack-list"></div>
-        </section>
+        <div class="coord-grid">
+          <section class="card">
+            <div class="card-head">
+              <h2>Pending &amp; Recent Action Plans</h2>
+              <span class="meta-tag">Risk levels set by rules</span>
+            </div>
+            <div id="pendingPlansList" class="stack-list"></div>
+          </section>
 
-        <!-- Activity Log -->
-        <section class="card">
-          <div class="card-head">
-            <h2>Activity log</h2>
-            <span id="tracePlanLabel" class="meta-tag">Latest run</span>
-          </div>
-          <div id="agentTraceList" class="trace-list">
-            <p class="muted">Create or select a plan to inspect the activity log.</p>
-          </div>
-        </section>
+          <section class="card">
+            <div class="card-head">
+              <h2>Activity log</h2>
+              <span id="tracePlanLabel" class="meta-tag">Latest run</span>
+            </div>
+            <div id="agentTraceList" class="trace-list">
+              <p class="muted">Create or select a plan to inspect the activity log.</p>
+            </div>
+          </section>
+        </div>
 
-        <!-- Incoming Reports & Help Requests (Marked UNVERIFIED) -->
         <section class="two-col">
           <div class="card">
             <div class="card-head">
@@ -240,7 +276,6 @@
             <div id="coordIncomingList" class="stack-list"></div>
           </div>
 
-          <!-- Audit Log -->
           <div class="card">
             <div class="card-head">
               <h2>Audit Log</h2>
@@ -254,7 +289,7 @@
   </main>
 
   <footer class="footer container">
-    SurakshaSetu • Open-Meteo Data + Deterministic Risk Rules + Coordinator Review • Prototype thresholds only.
+    SurakshaSetu • Open-Meteo Telemetry + Deterministic Risk Rules + Coordinator Review • Prototype thresholds only.
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

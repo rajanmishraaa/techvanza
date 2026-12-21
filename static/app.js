@@ -163,6 +163,14 @@ const els = {
   globalUpdatedMeta: document.getElementById("globalUpdatedMeta"),
   globalStaleBadge: document.getElementById("globalStaleBadge"),
 
+  weatherSceneCanvas: document.getElementById("weatherSceneCanvas"),
+  heroLocationName: document.getElementById("heroLocationName"),
+  heroOverallBadge: document.getElementById("heroOverallBadge"),
+  heroSubMeta: document.getElementById("heroSubMeta"),
+  heroTempValue: document.getElementById("heroTempValue"),
+  heroAqiValue: document.getElementById("heroAqiValue"),
+  heroRainValue: document.getElementById("heroRainValue"),
+
   residentView: document.getElementById("residentView"),
   coordinatorView: document.getElementById("coordinatorView"),
   checkinName: document.getElementById("checkinName"),
@@ -364,6 +372,286 @@ function getThreeSteps(data) {
   };
 }
 
+function animateCountUp(el, targetValue, decimals = 0, suffix = "") {
+  if (!el) return;
+  if (targetValue === null || targetValue === undefined || Number.isNaN(Number(targetValue))) {
+    el.textContent = "N/A";
+    return;
+  }
+  const endVal = Number(targetValue);
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) {
+    el.textContent = `${endVal.toFixed(decimals)}${suffix}`;
+    return;
+  }
+  const startTime = performance.now();
+  const duration = 420;
+  function step(now) {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const curr = endVal * eased;
+    el.textContent = `${curr.toFixed(decimals)}${suffix}`;
+    if (t < 1) {
+      requestAnimationFrame(step);
+    } else {
+      el.textContent = `${endVal.toFixed(decimals)}${suffix}`;
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+function getHeadlineMetric(key, h) {
+  const tr = h.triggers || {};
+  if (key === "heat") {
+    return { val: tr.eval_24h_peak_temp_c ?? tr.current_temp_c, dec: 1, unit: "°C" };
+  }
+  if (key === "flood") {
+    const r = Math.max(tr.rain_past_24h_mm ?? 0, tr.rain_next_24h_mm ?? 0);
+    return { val: tr.rain_past_24h_mm != null || tr.rain_next_24h_mm != null ? r : null, dec: 1, unit: "mm" };
+  }
+  if (key === "air_quality") {
+    return { val: tr.cpcb_aqi_estimate, dec: 0, unit: "AQI" };
+  }
+  if (key === "drought") {
+    return { val: tr.water_balance_30d_mm, dec: 0, unit: "mm" };
+  }
+  return { val: null, dec: 0, unit: "" };
+}
+
+function determineDominantScene(data) {
+  const rank = { Unavailable: -1, Normal: 0, Watch: 1, Warning: 2, Severe: 3 };
+  let bestKey = "normal";
+  let bestScore = 0;
+  for (const key of ["flood", "heat", "air_quality", "drought"]) {
+    const h = data.hazards?.[key];
+    if (!h) continue;
+    const score = rank[h.level] ?? 0;
+    if (score > bestScore) {
+      bestScore = score;
+      bestKey = key;
+    }
+  }
+  return bestScore > 0 ? bestKey : "normal";
+}
+
+const weatherScene = (() => {
+  let scene = "normal";
+  let rafId = null;
+  let particles = [];
+  let t0 = 0;
+
+  function reducedMotion() {
+    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function resize() {
+    const canvas = els.weatherSceneCanvas;
+    if (!canvas) return;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+
+  function seedParticles(kind) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    particles = [];
+    if (kind === "flood") {
+      for (let i = 0; i < 65; i++) {
+        particles.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          len: 14 + Math.random() * 16,
+          vy: 7 + Math.random() * 5,
+          vx: -1.4,
+          alpha: 0.14 + Math.random() * 0.16,
+        });
+      }
+    } else if (kind === "air_quality") {
+      for (let i = 0; i < 8; i++) {
+        particles.push({
+          x: Math.random() * w,
+          y: (i / 8) * h * 0.85 + 20,
+          rw: 240 + Math.random() * 260,
+          rh: 55 + Math.random() * 45,
+          vx: 0.25 + Math.random() * 0.3,
+          alpha: 0.08 + Math.random() * 0.07,
+        });
+      }
+    } else if (kind === "drought") {
+      for (let i = 0; i < 36; i++) {
+        particles.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          r: 1.5 + Math.random() * 2.5,
+          vx: 0.3 + Math.random() * 0.45,
+          vy: -0.15 + Math.random() * 0.3,
+          alpha: 0.14 + Math.random() * 0.16,
+        });
+      }
+    } else if (kind === "heat") {
+      for (let i = 0; i < 20; i++) {
+        particles.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          r: 2 + Math.random() * 3,
+          vy: -(0.25 + Math.random() * 0.35),
+          alpha: 0.12 + Math.random() * 0.14,
+        });
+      }
+    } else {
+      // Gentle clouds
+      for (let i = 0; i < 6; i++) {
+        particles.push({
+          x: Math.random() * w,
+          y: 35 + Math.random() * (h * 0.28),
+          scale: 0.7 + Math.random() * 0.7,
+          vx: 0.18 + Math.random() * 0.2,
+          alpha: 0.32 + Math.random() * 0.2,
+        });
+      }
+    }
+  }
+
+  function drawCloud(ctx, x, y, scale, alpha) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 28 * scale, 0, Math.PI * 2);
+    ctx.arc(x + 26 * scale, y - 10 * scale, 34 * scale, 0, Math.PI * 2);
+    ctx.arc(x + 56 * scale, y, 26 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function frame(now) {
+    const canvas = els.weatherSceneCanvas;
+    if (!canvas || document.hidden || reducedMotion()) {
+      rafId = null;
+      return;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const elapsed = (now - t0) / 1000;
+
+    if (scene === "heat") {
+      const pulse = 1 + 0.08 * Math.sin(elapsed * 1.8);
+      const gx = w - 120;
+      const gy = 110;
+      const grad = ctx.createRadialGradient(gx, gy, 14, gx, gy, 190 * pulse);
+      grad.addColorStop(0, "rgba(249, 115, 22, 0.28)");
+      grad.addColorStop(0.5, "rgba(251, 146, 60, 0.12)");
+      grad.addColorStop(1, "rgba(251, 146, 60, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 190 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const p of particles) {
+        p.y += p.vy;
+        if (p.y < -10) {
+          p.y = h + 10;
+          p.x = Math.random() * w;
+        }
+        ctx.fillStyle = `rgba(234, 88, 12, ${p.alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (scene === "flood") {
+      ctx.lineWidth = 1.4;
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.y > h + 20) {
+          p.y = -20;
+          p.x = Math.random() * (w + 60);
+        }
+        ctx.strokeStyle = `rgba(51, 65, 85, ${p.alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + p.vx * 2, p.y + p.len);
+        ctx.stroke();
+      }
+    } else if (scene === "air_quality") {
+      for (const p of particles) {
+        p.x += p.vx;
+        if (p.x - p.rw > w) p.x = -p.rw;
+        const grad = ctx.createRadialGradient(p.x, p.y, 10, p.x, p.y, p.rw);
+        grad.addColorStop(0, `rgba(100, 116, 139, ${p.alpha})`);
+        grad.addColorStop(1, "rgba(100, 116, 139, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.rw, p.rh, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (scene === "drought") {
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.x > w + 10) p.x = -10;
+        if (p.y < -10) p.y = h + 10;
+        if (p.y > h + 10) p.y = -10;
+        ctx.fillStyle = `rgba(161, 98, 7, ${p.alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      for (const p of particles) {
+        p.x += p.vx;
+        if (p.x - 100 > w) p.x = -120;
+        drawCloud(ctx, p.x, p.y, p.scale, p.alpha);
+      }
+    }
+
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (rafId || document.hidden || reducedMotion()) return;
+    t0 = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function setScene(nextScene) {
+    document.body.dataset.scene = nextScene;
+    if (scene !== nextScene || particles.length === 0) {
+      scene = nextScene;
+      seedParticles(scene);
+    }
+    if (reducedMotion()) {
+      const canvas = els.weatherSceneCanvas;
+      const ctx = canvas?.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    start();
+  }
+
+  function initCanvas() {
+    resize();
+    seedParticles(scene);
+    window.addEventListener("resize", () => {
+      resize();
+      seedParticles(scene);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = null;
+      } else {
+        start();
+      }
+    });
+    start();
+  }
+
+  return { initCanvas, setScene };
+})();
+
 function renderResidentView(data) {
   const dict = I18N[state.lang] || I18N.en;
   els.stepsHeading.textContent = dict.stepsHeading;
@@ -376,8 +664,33 @@ function renderResidentView(data) {
     if (dict[key]) el.textContent = dict[key];
   });
 
-  // 4 Big Colour-Coded Risk Cards (Icon + Word)
+  // Update Hero Summary
+  if (els.heroLocationName) {
+    els.heroLocationName.textContent = data.location.name;
+  }
+  if (els.heroOverallBadge) {
+    const overallWord = dict.levels[data.overall_level] || data.overall_level;
+    els.heroOverallBadge.textContent = overallWord;
+    els.heroOverallBadge.className = `hero-level-badge level-${data.overall_level}`;
+  }
+  if (els.heroSubMeta) {
+    const cw = data.current_conditions || {};
+    const feels = cw.apparent_temperature_c != null ? `Feels like ${cw.apparent_temperature_c}°C` : "Conditions synced";
+    const wind = cw.wind_speed_kmh != null ? ` • Wind ${cw.wind_speed_kmh} km/h` : "";
+    const simPrefix = data.simulated ? `SIMULATED (${data.simulation_label}) • ` : "";
+    els.heroSubMeta.textContent = `${simPrefix}${feels}${wind} • Updated ${fmtTime(state.lastUpdatedIso)}`;
+  }
+  const cw = data.current_conditions || {};
+  animateCountUp(els.heroTempValue, cw.temperature_c, 1, "°C");
+  const aqTr = data.hazards?.air_quality?.triggers || {};
+  animateCountUp(els.heroAqiValue, aqTr.cpcb_aqi_estimate, 0, "");
+  const flTr = data.hazards?.flood?.triggers || {};
+  const rainVal = flTr.rain_past_24h_mm ?? cw.rain_mm;
+  animateCountUp(els.heroRainValue, rainVal, 1, " mm");
+
+  // 4 Big Colour-Coded Risk Cards in a row
   els.hazardsGrid.innerHTML = "";
+  const pendingAnimations = [];
   for (const key of ["heat", "flood", "air_quality", "drought"]) {
     const h = data.hazards[key];
     if (!h) continue;
@@ -387,6 +700,8 @@ function renderResidentView(data) {
     const title = dict.hazards[key] || h.title;
     const staleTag = h.stale ? ' <span class="stale-badge">STALE</span>' : "";
     const simTag = data.simulated ? ' <span class="sim-pill">SIMULATED DATA</span>' : "";
+    const metric = getHeadlineMetric(key, h);
+    const metricId = `metric-val-${key}`;
     const rawDetails = JSON.stringify(
       { threshold_label: h.threshold_label, triggers: h.triggers },
       null,
@@ -400,6 +715,9 @@ function renderResidentView(data) {
         </div>
         <span class="risk-word-pill">${esc(word)}</span>
       </div>
+      <div class="risk-big-metric">
+        <span id="${metricId}">--</span><span class="risk-big-unit">${esc(metric.unit)}</span>
+      </div>
       <div class="risk-numbers">${esc(h.trigger_summary)}</div>
       <div class="risk-source-line">
         ${simTag}
@@ -412,6 +730,10 @@ function renderResidentView(data) {
       </details>
     `;
     els.hazardsGrid.appendChild(card);
+    pendingAnimations.push({ id: metricId, val: metric.val, dec: metric.dec });
+  }
+  for (const item of pendingAnimations) {
+    animateCountUp(document.getElementById(item.id), item.val, item.dec, "");
   }
 
   // What to do now (3 short steps)
@@ -700,6 +1022,7 @@ function renderAll(data) {
 
   renderResidentView(data);
   renderCoordinatorView(data);
+  weatherScene.setScene(determineDominantScene(data));
 }
 
 async function loadRisk(loc) {
@@ -794,6 +1117,7 @@ function toggleReadAloud() {
 }
 
 function init() {
+  weatherScene.initCanvas();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }
