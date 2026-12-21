@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SurakshaSetu — Hyperlocal Community Risk &amp; Action</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">SS</div>
+        <div>
+          <h1>SurakshaSetu</h1>
+          <p class="subtitle">Hyperlocal Multi-Hazard Risk &amp; Human-Verified Community Action</p>
+        </div>
+      </div>
+      <div class="role-switch" role="group" aria-label="Select your view">
+        <span class="role-label">View as:</span>
+        <button type="button" class="role-btn active" data-role="resident">Resident</button>
+        <button type="button" class="role-btn" data-role="commuter">Commuter</button>
+        <button type="button" class="role-btn" data-role="coordinator">Coordinator</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="notice-banner" id="prototypeNotice">
+      <strong>Prototype Thresholds &amp; Human Oversight:</strong>
+      <span id="noticeText">Loading threshold notice...</span>
+    </section>
+
+    <section class="controls-card">
+      <div class="controls-header">
+        <div>
+          <h2>Select Monitored Location</h2>
+          <p class="muted">Delhi-NCR, North Maharashtra, Palghar/MMR, or your GPS coordinates</p>
+        </div>
+        <div class="geo-actions">
+          <button type="button" id="useMyLocationBtn" class="btn-primary">
+            Use My Location
+          </button>
+          <button type="button" id="refreshBtn" class="btn-secondary">
+            Refresh Data
+          </button>
+        </div>
+      </div>
+
+      <div id="locationPills" class="location-pills" aria-label="Preset locations">
+        <!-- Populated by app.js -->
+      </div>
+    </section>
+
+    <section id="statusStrip" class="status-strip hidden">
+      <div class="status-main">
+        <div class="location-heading">
+          <h2 id="activeLocationName">—</h2>
+          <span id="activeCoords" class="coords-tag">—</span>
+          <span id="overallBadge" class="level-badge">—</span>
+          <span id="globalStaleBadge" class="stale-badge hidden">STALE CACHE</span>
+        </div>
+        <div id="currentConditions" class="current-conditions"></div>
+      </div>
+      <div id="sourcesStatus" class="sources-grid"></div>
+    </section>
+
+    <section id="loadingBanner" class="loading-banner hidden">
+      Fetching live Open-Meteo Forecast, Air Quality, and Flood signals...
+    </section>
+
+    <section id="errorBanner" class="error-banner hidden"></section>
+
+    <section id="hazardsGrid" class="hazards-grid" aria-live="polite">
+      <!-- 4 deterministic hazard cards rendered here -->
+    </section>
+
+    <section class="coordinator-panel" id="coordinatorPanel">
+      <div class="panel-header">
+        <div>
+          <h2>Human-in-the-Loop Coordinator Gate</h2>
+          <p class="muted">
+            Prevent false alarms and panic: review deterministic triggers before releasing community advisories.
+          </p>
+        </div>
+      </div>
+
+      <form id="reviewForm" class="review-form">
+        <div class="form-row">
+          <label>
+            Hazard
+            <select id="reviewHazard" required>
+              <option value="heat">Extreme Heat</option>
+              <option value="flood">Flood &amp; Waterlogging</option>
+              <option value="air_quality">Air Quality (CPCB 24h)</option>
+              <option value="drought">Drought &amp; Water Stress</option>
+              <option value="overall">Overall Community Posture</option>
+            </select>
+          </label>
+          <label>
+            Coordinator Decision
+            <select id="reviewDecision" required>
+              <option value="approved">Approve &amp; Issue Action</option>
+              <option value="held">Hold — Verify Ground Reality</option>
+              <option value="escalated">Escalate to Ward/District Cell</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          Action Message / Advisory Draft
+          <input
+            type="text"
+            id="reviewActionText"
+            required
+            placeholder="e.g., Open ward cooling kiosk &amp; send SMS to outdoor transit workers"
+          />
+        </label>
+        <div class="form-row form-submit-row">
+          <label class="grow">
+            Verification Note (optional)
+            <input
+              type="text"
+              id="reviewNote"
+              placeholder="e.g., Confirmed with Ward 4 volunteer; standpost tanker queued"
+            />
+          </label>
+          <button type="submit" class="btn-primary">Record Human Decision</button>
+        </div>
+      </form>
+
+      <div class="audit-log">
+        <h3>Recent Coordinator Decisions (SQLite Log)</h3>
+        <div id="reviewsList" class="reviews-list">
+          <p class="muted">No coordinator decisions recorded for this location yet.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>
+      SurakshaSetu • Live environmental telemetry via Open-Meteo (Forecast, Air Quality, GloFAS Flood) •
+      Deterministic rules only • SQLite cache for low-connectivity resilience.
+    </p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
